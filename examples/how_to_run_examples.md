@@ -68,7 +68,17 @@ python .\examples\screening_coating_panels.py
 
 It prints an unfilled twelve-panel coating run sheet, the manager's budget summary, a synthetic filled sheet, and a comparison with the Sobol design. The request those panels correspond to is `POST /v1/design` with `intent` set to `screening`.
 
-## 6. What each demo does
+## 6. Cascaded tanks
+
+The replay does not need the server. From the repository root:
+
+```powershell
+python -m examples.process_cascaded_tanks.replay
+```
+
+It fetches the Cascaded Tanks archive when the local file does not match the published checksum, fits on the estimation record, and writes the held-out free-run plot and error table. `python -m examples.process_cascaded_tanks.schedule` compares simulated pump schedules and needs a running server. The protocol is in `examples/process_cascaded_tanks/README.md`.
+
+## 7. What each demo does
 
 See [§13 Examples](../docs/13-examples.md) for the full index, the
 two flagship audit demos (`demo_09`, `demo_10`) with embedded

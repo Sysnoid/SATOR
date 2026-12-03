@@ -66,5 +66,9 @@ private/
 # Example outputs
 examples/responses/
 
+# Cascaded tanks download and generated replay products
+examples/process_cascaded_tanks/data/
+examples/process_cascaded_tanks/artifacts/
+
 # PEP 582
 __pypackages__/
