@@ -26,6 +26,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 from examples._common import api_env
+from examples.process_cascaded_tanks.decision import MATCHED_REQUEST, decide, note_schedule
 from examples.process_cascaded_tanks.metrics import rmse
 from examples.process_cascaded_tanks.models import VolumeModel, simulate_volume
 
@@ -57,21 +58,15 @@ def main() -> None:
 
     def add(values: list[float], source: str) -> None:
         nonlocal sim_s
-        key = tuple(round(v, 6) for v in values)
-        if key in seen:
+        if not note_schedule(seen, values):
             return
-        seen.add(key)
         started = time.perf_counter()
         outcome = _evaluate(model, values, ts, state)
         sim_s += time.perf_counter() - started
         rows.append({"source": source, "setpoints": values, **outcome})
 
-    add([fixed_voltage] * N_SEGMENTS, "fixed")
-    add([bounds[0]] * N_SEGMENTS, "seed")
-    add([bounds[1]] * N_SEGMENTS, "seed")
-    rng = np.random.default_rng(SEED)
-    for _ in range(5):
-        add(rng.uniform(bounds[0], bounds[1], N_SEGMENTS).tolist(), "seed")
+    for source, values in initial_schedules(bounds, SEED, fixed_voltage):
+        add(values, source)
 
     proposal_s = 0.0
     base, api_key = api_env()
@@ -86,11 +81,12 @@ def main() -> None:
                 candidate = prediction.get("candidate") or {}
                 add([float(candidate[name]) for name in names], "sator")
 
+    report = decide(rows)
     fixed = next(row for row in rows if row["source"] == "fixed")
-    proposed = _select_proposed(rows)
-    _write(rows, fixed, proposed, frozen, sim_s, proposal_s)
+    proposed = None if report["best_new"] is None else _row_for(rows, report["best_new"])
+    _write(rows, fixed, proposed, frozen, sim_s, proposal_s, report)
     _plot(model, fixed, proposed, ts, state)
-    print(_text(fixed, proposed, frozen, bounds, sim_s, proposal_s, rows))
+    print(_text(fixed, proposed, frozen, bounds, sim_s, proposal_s, report))
 
 
 def _load_model() -> tuple[VolumeModel, dict]:
@@ -121,6 +117,19 @@ def _load_model() -> tuple[VolumeModel, dict]:
     return model, frozen
 
 
+def initial_schedules(bounds: tuple[float, float], seed: int, fixed_voltage: float) -> list[tuple[str, list[float]]]:
+    """Constant pump, both pump bounds, then five uniform schedules from ``seed``."""
+    schedules = [
+        ("fixed", [fixed_voltage] * N_SEGMENTS),
+        ("seed", [bounds[0]] * N_SEGMENTS),
+        ("seed", [bounds[1]] * N_SEGMENTS),
+    ]
+    rng = np.random.default_rng(seed)
+    for _ in range(5):
+        schedules.append(("seed", rng.uniform(bounds[0], bounds[1], N_SEGMENTS).tolist()))
+    return schedules
+
+
 def _expand(setpoints: list[float]) -> np.ndarray:
     if HORIZON_SAMPLES % N_SEGMENTS != 0:
         raise RuntimeError("horizon must divide into equal segments")
@@ -145,18 +154,16 @@ def _payload(rows: list[dict], names: list[str], bounds: tuple[float, float]) ->
     return {
         "dataset": {
             "X": [row["setpoints"] for row in rows],
-            "Y": [[row["tracking_rmse_V"], row["effort_mean_V"], row["violation_V"]] for row in rows],
+            "Y": [[row["tracking_rmse_V"]] for row in rows],
         },
         "search_space": {
             "parameters": [{"name": name, "type": "float", "min": bounds[0], "max": bounds[1]} for name in names]
         },
         "objectives": {
             "tracking_rmse_V": {"goal": "min"},
-            "effort_mean_V": {"goal": "min"},
-            "violation_V": {"goal": "min"},
         },
         "optimization_config": {
-            "acquisition": "parego",
+            "acquisition": "qlogei",
             "batch_size": BATCH_SIZE,
             "max_evaluations": 40,
             "seed": SEED,
@@ -166,11 +173,12 @@ def _payload(rows: list[dict], names: list[str], bounds: tuple[float, float]) ->
     }
 
 
-def _select_proposed(rows: list[dict]) -> dict | None:
-    feasible = [row for row in rows if row["source"] == "sator" and row["violation_V"] <= 1e-6]
-    if not feasible:
-        return None
-    return min(feasible, key=lambda row: (row["tracking_rmse_V"], row["effort_mean_V"]))
+def _row_for(rows: list[dict], chosen: dict) -> dict:
+    target = tuple(round(float(value), 6) for value in chosen["setpoints"])
+    for row in rows:
+        if row["source"] == chosen["source"] and tuple(round(float(value), 6) for value in row["setpoints"]) == target:
+            return row
+    raise RuntimeError("the decision names a schedule that was not evaluated")
 
 
 def _plot(model: VolumeModel, fixed: dict, proposed: dict | None, ts: float, state: tuple[float, float]) -> None:
@@ -203,6 +211,7 @@ def _write(
     frozen: dict,
     sim_s: float,
     proposal_s: float,
+    report: dict,
 ) -> None:
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -227,6 +236,8 @@ def _write(
             for key in ("setpoints", "tracking_rmse_V", "effort_mean_V", "peak_level_V", "violation_V")
         },
         "evaluated": rows,
+        "decision": report,
+        "search_request": MATCHED_REQUEST,
     }
     (ARTIFACTS / "schedule_comparison.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
@@ -238,9 +249,8 @@ def _text(
     bounds: tuple[float, float],
     sim_s: float,
     proposal_s: float,
-    rows: list[dict],
+    report: dict,
 ) -> str:
-    n_sator = sum(row["source"] == "sator" for row in rows)
     lines = [
         "SIMULATED schedule comparison",
         "These pump sequences were not measured. They are not the benchmark test input.",
@@ -250,17 +260,20 @@ def _text(
         f"Horizon: {HORIZON_SAMPLES} samples, {N_SEGMENTS} held setpoints, Ts={frozen['ts_s']:.0f} s.",
         f"Setpoint {SETPOINT_V:.1f} V. Level limit {LEVEL_LIMIT_V:.1f} V on the simulated sensor.",
         "Pumping effort is the mean pump voltage in volts, a proxy because the input is not a measured flow.",
+        MATCHED_REQUEST,
         "",
+        report["reason"],
         _row_line("fixed", fixed),
     ]
     if proposed is None:
-        lines.append("proposed  none of the SATOR schedules stayed within the level limit")
+        lines.append("best new  no other schedule stayed within the level limit")
     else:
-        lines.append(_row_line("proposed", proposed))
+        lines.append(_row_line("best new", proposed))
     lines.extend(
         [
             "",
-            f"SATOR suggestions evaluated: {n_sator}. Seed schedules are not called proposed.",
+            f"Evaluated {report['n_evaluated']}. Feasible {report['n_feasible']}, "
+            f"of which {report['n_feasible_new']} are not the constant pump.",
             f"Time in the simulator: {sim_s:.2f} s. Time in SATOR proposal calls, including HTTP: {proposal_s:.2f} s.",
             "Plot: artifacts/schedule_comparison.png",
         ]

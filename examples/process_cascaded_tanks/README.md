@@ -87,12 +87,27 @@ server running:
 python -m examples.process_cascaded_tanks.schedule
 ```
 
-This compares a constant pump voltage with a four-setpoint schedule proposed
-through `SatorClient`. Both use the estimation-record initial state, the
+This compares a constant pump voltage with schedules proposed through
+`SatorClient`. Both use the estimation-record initial state, the
 estimation-record pump bounds, an 8 V level limit and a 6 V setpoint. The
 horizon is 200 samples. These sequences are simulated. They are not the
 measured test input. Pumping effort is the mean pump voltage in volts, a proxy
 because the benchmark input is not a measured flow.
+
+The operating rule is declared before the ranking. A schedule must stay within
+the 8 V ceiling. Among those that do, the lower tracking RMSE wins. Mean
+voltage breaks a tie only inside 0.01 V. A separate energy comparison uses a
+0.05 V tracking tolerance and does not change the recommendation. The request
+sent to SATOR minimizes tracking RMSE only. The recorded campaign artifact was
+produced by a three-objective ParEGO search; that artifact is ranked again by:
+
+```powershell
+python -m examples.process_cascaded_tanks.decide
+```
+
+That command does not call SATOR. It replays the saved rows, continues with
+Sobol at the same number of new evaluations for seeds 11, 23 and 37, and
+checks the saved pair under the robustness scenarios.
 
 After that comparison has written `artifacts/schedule_comparison.json`:
 

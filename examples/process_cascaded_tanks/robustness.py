@@ -23,6 +23,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 from examples.process_cascaded_tanks.data import load_records
+from examples.process_cascaded_tanks.decision import select_eligible
 from examples.process_cascaded_tanks.metrics import rmse
 from examples.process_cascaded_tanks.models import VolumeModel, simulate_volume
 from examples.process_cascaded_tanks.schedule import (
@@ -50,6 +51,10 @@ def main() -> None:
         _run(scenario, model_i, fixed, proposed, float(frozen["ts_s"]), state, bias, bounds, envelope)
         for scenario, model_i, state, bias in _scenarios(model)
     ]
+    nominal = rows[0]["preferred"]
+    for row in rows:
+        row["preference_changed"] = row["preferred"] != nominal
+        row["nominal_winner"] = nominal
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
     _write(rows, envelope)
     _plot(rows)
@@ -119,7 +124,6 @@ def _run(
     return {
         "scenario": name,
         "preferred": preferred,
-        "preference_changed": preferred != "fixed",
         "fixed": fixed_out,
         "proposed": proposed_out,
     }
@@ -149,16 +153,16 @@ def _outcome(
 
 
 def _preferred(fixed: dict, proposed: dict) -> str:
-    """Feasible beats infeasible. Then smaller violation, tracking error, and effort."""
-
-    def rank(outcome: dict) -> tuple[float, float, float, float]:
-        violation = float(outcome["violation_V"])
-        feasible = 0.0 if violation <= 1e-6 else 1.0
-        return (feasible, violation, float(outcome["tracking_rmse_V"]), float(outcome["effort_mean_V"]))
-
-    if rank(fixed) <= rank(proposed):
-        return "fixed"
-    return "proposed"
+    """The campaign rule. ``none`` means both schedules cross the sensor ceiling."""
+    chosen = select_eligible(
+        [
+            {"source": "fixed", **fixed},
+            {"source": "proposed", **proposed},
+        ]
+    )
+    if chosen is None:
+        return "none"
+    return str(chosen["source"])
 
 
 def _write(rows: list[dict], envelope: tuple[float, float]) -> None:
@@ -246,7 +250,8 @@ def _text(rows: list[dict], envelope: tuple[float, float]) -> str:
         "Each row changes one declared quantity. Parameter shifts are 20% one at a time, not a posterior.",
         f"Level limit {LEVEL_LIMIT_V:.0f} V. Setpoint {SETPOINT_V:.0f} V.",
         f"Estimation sensor range used only as an envelope: {envelope[0]:.2f} V to {envelope[1]:.2f} V.",
-        "Preference: a schedule inside the limit beats one outside it; then lower violation, tracking error, and effort.",
+        "Preference uses the schedule decision: inside the sensor ceiling, then tracking, then mean voltage inside the tie band.",
+        f"A switch is a change from the nominal winner ({rows[0]['nominal_winner']}), not a hardcoded schedule.",
         "",
         f"{'scenario':16s} {'preferred':9s} {'fixed RMSE':10s} {'fixed peak':10s} {'prop RMSE':10s} {'prop peak':10s}",
     ]
@@ -259,14 +264,16 @@ def _text(rows: list[dict], envelope: tuple[float, float]) -> str:
     lines.extend(
         [
             "",
-            f"Scenarios: {n}. Preference stays with the fixed schedule in {n - len(changed)} and changes in {len(changed)}.",
+            f"Scenarios: {n}. Preference stays with {rows[0]['nominal_winner']} in {n - len(changed)} and changes in {len(changed)}.",
             "Fixed schedule crosses 8 V in: " + (", ".join(fixed_violations) if fixed_violations else "none"),
             "Proposed schedule crosses 8 V in: " + (", ".join(proposed_violations) if proposed_violations else "none"),
             "Plot: artifacts/robustness.png",
         ]
     )
     if changed:
-        lines.append("Preference changes to the proposed schedule in: " + ", ".join(row["scenario"] for row in changed))
+        lines.append(
+            "Preference changes in: " + ", ".join(f"{row['scenario']} -> {row['preferred']}" for row in changed)
+        )
     return "\n".join(lines)
 
 
