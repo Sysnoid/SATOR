@@ -66,6 +66,26 @@ private/
 # Example outputs
 examples/responses/
 
+# Local inputs and generated run products (including public datasets)
+/data/
+datasets/
+/examples/**/data/
+/examples/**/outputs/
+/examples/**/artifacts/
+/tests/artifacts/
+*.csv
+*.tsv
+*.xlsx
+*.xls
+*.parquet
+*.jsonl
+*.npy
+*.npz
+*.pkl
+*.pt
+*.pth
+*.ipynb
+
 # Cascaded tanks download and generated replay products
 examples/process_cascaded_tanks/data/
 examples/process_cascaded_tanks/artifacts/

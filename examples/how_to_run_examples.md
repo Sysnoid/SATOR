@@ -78,7 +78,21 @@ python -m examples.process_cascaded_tanks.replay
 
 It fetches the Cascaded Tanks archive when the local file does not match the published checksum, fits on the estimation record, and writes the held-out free-run plot and error table. `python -m examples.process_cascaded_tanks.schedule` compares simulated pump schedules and needs a running server. The protocol is in `examples/process_cascaded_tanks/README.md`.
 
-## 7. What each demo does
+## 7. Materials decisions
+
+These five examples do not need the server. Each one downloads its published measurements on `--fetch` and otherwise reads the local file under that example's `data/` directory. Plots and error tables go to `outputs/`. Both directories are gitignored.
+
+```powershell
+python .\examples\materials_drying\run.py
+python .\examples\materials_viscosity\run.py
+python .\examples\materials_cure\run.py
+python .\examples\materials_hydration\run.py
+python .\examples\materials_strength\run.py
+```
+
+Drying scores the time to reach 13% wet basis on an unseen temperature and slice thickness. Viscosity scores an unseen xanthan flow curve. Cure scores the time to 50% conversion on a held-out isothermal hold and a held-out ramp. Hydration scores seven-day heat and the main peak for an unseen cement paste. Strength scores 28-day compressive strength for an unseen concrete mix. The protocol for each example is the docstring of its `run.py`.
+
+## 8. What each demo does
 
 See [§13 Examples](../docs/13-examples.md) for the full index, the
 two flagship audit demos (`demo_09`, `demo_10`) with embedded

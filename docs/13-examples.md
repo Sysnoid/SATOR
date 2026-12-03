@@ -521,7 +521,21 @@ the GP is neither collapsed nor wildly overconfident.
 
 [`examples/process_cascaded_tanks`](../examples/process_cascaded_tanks/README.md) free-runs the lower-tank sensor on the authors' withheld pump input. From the repository root, `python -m examples.process_cascaded_tanks.replay` downloads the published archive when the local checksum does not match, fits on the estimation record, and writes the replay plot and error table under `artifacts/`. The schedule, robustness, and limit-sensitivity commands are simulated and are described in that readme. The schedule command also needs the server.
 
-## 13.15 Related chapters
+## 13.15 Materials decisions
+
+Five examples under `examples/materials_*` score a held-out material decision with the measurements an engineer would already have, and they do not call the server. Run them from the repository root. `--fetch` downloads the published file when `data/` is empty. Results are written under that example's `outputs/` directory, which is gitignored along with `data/`.
+
+| Example | Command | Decision |
+|---|---|---|
+| Drying | `python examples/materials_drying/run.py` | Minutes to 13% wet basis at an unseen temperature and thickness |
+| Viscosity | `python examples/materials_viscosity/run.py` | Flow curve of an unseen xanthan preparation |
+| Epoxy cure | `python examples/materials_cure/run.py` | Minutes to 50% conversion on an unseen hold and an unseen ramp |
+| Cement hydration | `python examples/materials_hydration/run.py` | Heat at 168 h and the main-peak time for an unseen paste |
+| Concrete strength | `python examples/materials_strength/run.py` | 28-day compressive strength for an unseen mix |
+
+Each script's docstring names the source dataset and the holdout rule.
+
+## 13.16 Related chapters
 
 - [§5 API reference](05-api-reference.md) — the JSON payload shapes
   the demos submit.
