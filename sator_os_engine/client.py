@@ -20,6 +20,10 @@ class SatorJobError(RuntimeError):
 class SatorClient:
     """Calls `/v1/optimize`, `/v1/explain`, `/v1/design`, and `/v1/validate`.
 
+    `design` posts the payload unchanged. Omit `intent`, or set it to
+    `space_filling`, for a Sobol plan. Set `intent` to `screening` for a
+    two-level factorial first batch on two or three continuous factors.
+
     Pass an existing ``httpx.Client`` when a test needs a fake transport.
     That client must already send ``x-api-key``.
     """
@@ -62,6 +66,11 @@ class SatorClient:
         return self._json("POST", "/v1/explain", payload)
 
     def design(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """POST `/v1/design`.
+
+        A payload without `intent` remains a space-filling Sobol design.
+        `intent: "screening"` returns the factorial run sheet from the same route.
+        """
         return self._json("POST", "/v1/design", payload)
 
     def validate(self, payload: dict[str, Any]) -> dict[str, Any]:

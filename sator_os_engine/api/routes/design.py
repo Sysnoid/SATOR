@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 
 from ...core.models.design import DesignRequest
 from ...core.optimizer.design import initial_design
+from ...core.optimizer.screening import screening_design
 from ..deps import rate_limit
 
 router = APIRouter()
@@ -12,8 +13,29 @@ router = APIRouter()
 @router.post("/design")
 async def submit_design(payload: DesignRequest, api_key: str = Depends(rate_limit)):
     del api_key
+    params = list(payload.search_space.get("parameters") or [])
+    if payload.intent == "screening":
+        return screening_design(
+            params,
+            int(payload.n),
+            seed=payload.seed,
+            centre_replicates=int(payload.centre_replicates),
+            reserve=int(payload.reserve),
+            measure=payload.measure,
+            outcome_unit=payload.outcome_unit,
+            hold_fixed=list(payload.hold_fixed or []),
+            forbidden=payload.forbidden,
+            references=payload.references,
+            endpoint_source=payload.endpoint_source,
+            endpoint_scope=payload.endpoint_scope,
+            practical_margin=payload.practical_margin,
+            sum_constraints=payload.sum_constraints,
+            ratio_constraints=payload.ratio_constraints,
+            max_nonzero=payload.max_nonzero,
+            min_dose=payload.min_dose,
+        )
     return initial_design(
-        list(payload.search_space.get("parameters") or []),
+        params,
         int(payload.n),
         seed=payload.seed,
         sum_constraints=payload.sum_constraints,

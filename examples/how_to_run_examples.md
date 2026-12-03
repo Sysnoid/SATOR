@@ -58,7 +58,17 @@ If you see HTTP 401/403, check the API key. If you see 422, print the
 server error by temporarily adding `print(r.text)` before raising in
 the script to view validation details.
 
-## 5. What each demo does
+## 5. First-batch screening
+
+This example does not need the server. From the repository root:
+
+```powershell
+python .\examples\screening_coating_panels.py
+```
+
+It prints an unfilled twelve-panel coating run sheet, the manager's budget summary, a synthetic filled sheet, and a comparison with the Sobol design. The request those panels correspond to is `POST /v1/design` with `intent` set to `screening`.
+
+## 6. What each demo does
 
 See [§13 Examples](../docs/13-examples.md) for the full index, the
 two flagship audit demos (`demo_09`, `demo_10`) with embedded

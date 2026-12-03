@@ -31,6 +31,7 @@ Every call except `/livez`, `/readyz`, and `/metrics` requires `x-api-key`.
 | `GET`  | `/livez`                         | Liveness probe, always returns `{"status":"ok"}` |
 | `GET`  | `/readyz`                        | Readiness probe |
 | `GET`  | `/metrics`                       | Prometheus metrics *(if `SATOR_ENABLE_METRICS=true`)* |
+| `POST` | `/v1/design`                     | Space-filling or screening design from an empty history *(sync)* |
 | `POST` | `/v1/optimize`                   | Submit an optimization job *(async)* |
 | `POST` | `/v1/explain`                    | Score supplied recipes and explain them *(async)* |
 | `POST` | `/v1/validate`                   | Check a dataset for duplicates, bounds, sums, missing values, and collinear columns |
@@ -354,7 +355,23 @@ frame = predictions_frame(result)
 
 ---
 
-## 5.6 Error format
+## 5.6 `POST /v1/design`
+
+Synchronous design before any observations exist. The same route serves both intents.
+
+`intent` defaults to `space_filling`. That request is the existing Sobol plan: `search_space`, `n`, an optional `seed`, and optional `sum_constraints`, `ratio_constraints`, `max_nonzero`, and `min_dose`. The response is `candidates`, `X`, and `diagnostics`.
+
+`intent: "screening"` builds a full two-level factorial for two or three independent continuous factors. `n` is the slot budget and counts every physical repeat plus every slot left open. `centre_replicates` defaults to 3. `reserve` is the number of slots held out of the plan. `measure` and `outcome_unit` are copied onto the run sheet. `hold_fixed` keeps named factors at their snapped centres so the engineer can narrow the question. `forbidden` lists physical corners that must not be run.
+
+The run sheet has one row per committed panel: run id, settings, units, run order, replicate identity, what to measure, and a blank `outcome`. Centre repeats are spread through that order. The `manager` object reports runs committed and reserved, the contrasts the corners can estimate, pure-error degrees of freedom, and the rank of the declared model. The model is the intercept, the main effects and interactions, and one centre-to-corner curvature contrast. That contrast does not say which factor is curved.
+
+When the budget is short, the response has status `insufficient_budget`, the minimum number of runs, the shortfall, and narrower questions, including which factor can be held fixed. A sum, cardinality, or minimum dose, a categorical factor, a level that collapses after `resolution`, or a corner that is forbidden or outside a ratio returns an empty sheet. Those corners are not moved onto a nearby legal point. A factor marked `hard_to_change: true` still lists the treatment combinations and flags that a shared cycle needs a split-plot or blocked design before any contrast is treated as estimable.
+
+Each factor range, forbidden corner, reference formulation, hard-to-change factor, and the endpoint is echoed under `rules` with `source`, `unit`, and `scope`. A rule that omits one of those is listed in `unattributed` and the sheet is still returned. `practical_margin`, in the outcome unit, is stored on the plan before any result is read. A contrast is called actionable only when it exceeds the pure-error standard error and is at least that margin. With no margin, contrasts can be detectable and none are called actionable.
+
+`SatorClient.design` posts this body to `/v1/design`. The twelve-slot coating example is `python examples/screening_coating_panels.py`. It does not need a server. After the sheet is filled, `observations_from_sheet` builds `dataset.X` and `dataset.Y` for the existing optimize request.
+
+## 5.7 Error format
 
 All error responses share the shape:
 
@@ -374,7 +391,7 @@ All error responses share the shape:
 
 ---
 
-## 5.7 `POST /v1/explain`
+## 5.8 `POST /v1/explain`
 
 Score recipes the caller already has. The body is an optimize request plus `candidates`, a list of objects keyed by parameter name. The call returns `202` and a `job_id`, like optimize, and runs in a worker process so it does not block other requests. The job result has the same shape as an optimize result: one prediction per candidate, each with `explanation`. `diagnostics.acquisition` is `explain`. The returned `candidate` is the recipe that was sent. `supplied_feasible` is false when it breaks a bound, sum, or ratio, and `violations` names those constraints.
 

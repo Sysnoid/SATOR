@@ -513,7 +513,11 @@ the GP is neither collapsed nor wildly overconfident.
   trained `[0, 1]²` envelope; predictions should always land on the
   rendered surface.
 
-## 13.13 Related chapters
+## 13.13 First-batch screening
+
+[`examples/screening_coating_panels.py`](../examples/screening_coating_panels.py) plans the first twelve coating panels when the lab has no observations yet. Run it from the repository root with `python examples/screening_coating_panels.py`. It does not call the server. The same plan is `POST /v1/design` with `intent` set to `screening`, described in [§5.6](05-api-reference.md).
+
+## 13.14 Related chapters
 
 - [§5 API reference](05-api-reference.md) — the JSON payload shapes
   the demos submit.
