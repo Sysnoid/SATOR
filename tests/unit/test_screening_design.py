@@ -327,7 +327,9 @@ def test_practical_margin_is_required_before_a_contrast_is_actionable():
     assert "wet_film_thickness_um*relative_humidity_pct" in reported["actionable"]
     assert "chamber_temperature_c*relative_humidity_pct" not in reported["actionable"]
     assert reported["curvature_actionable"] is True
-    stricter = contrast_report(_plan(practical_margin=2.0), outcomes)
+    stricter = contrast_report(_plan(practical_margin=4.0), outcomes)
+    assert stricter["effects"]["relative_humidity_pct"] == pytest.approx(6.0)
+    assert stricter["effects"]["wet_film_thickness_um*relative_humidity_pct"] == pytest.approx(3.0)
     assert "relative_humidity_pct" in stricter["actionable"]
     assert "wet_film_thickness_um*relative_humidity_pct" not in stricter["actionable"]
     undeclared = contrast_report(_plan(), outcomes)
@@ -409,6 +411,108 @@ def test_comparison_uses_the_predeclared_metric_and_the_same_budget():
     assert again["factorial"]["mean_rmse"] == result["factorial"]["mean_rmse"]
 
 
+def test_forbidden_centre_is_not_an_executable_run(monkeypatch):
+    body = _post_design(
+        monkeypatch,
+        {
+            "intent": "screening",
+            "n": 12,
+            "seed": 7,
+            "centre_replicates": 3,
+            "reserve": 1,
+            "search_space": {"parameters": _box(("x", "y"))},
+            "forbidden": [{"x": 1, "y": 1}],
+        },
+    )
+    assert body["manager"]["effects_estimable"] is False
+    assert _forbidden_hits(body["run_sheet"], {"x": 1, "y": 1}) == []
+    blocked = [item for item in body["blocked_runs"] if item["role"] == "centre"]
+    assert blocked
+    assert blocked[0]["settings"]["x"] == pytest.approx(1)
+    assert blocked[0]["settings"]["y"] == pytest.approx(1)
+    assert "centre" in body["manager"]["summary"].lower()
+
+
+def test_forbidden_check_uses_the_held_factor_on_the_final_row(monkeypatch):
+    blocked = _post_design(
+        monkeypatch,
+        {
+            "intent": "screening",
+            "n": 12,
+            "seed": 7,
+            "centre_replicates": 3,
+            "reserve": 1,
+            "hold_fixed": ["z"],
+            "search_space": {"parameters": _box(("x", "y", "z"))},
+            "forbidden": [{"x": 2, "y": 2, "z": 1}],
+        },
+    )
+    assert blocked["manager"]["effects_estimable"] is False
+    assert _forbidden_hits(blocked["run_sheet"], {"x": 2, "y": 2, "z": 1}) == []
+    corner = next(item for item in blocked["blocked_runs"] if item["role"] == "corner")
+    assert corner["settings"]["z"] == pytest.approx(1)
+    assert "z=1" in blocked["manager"]["summary"] or "z = 1" in blocked["manager"]["summary"]
+
+    allowed = _post_design(
+        monkeypatch,
+        {
+            "intent": "screening",
+            "n": 12,
+            "seed": 7,
+            "centre_replicates": 3,
+            "reserve": 1,
+            "hold_fixed": ["z"],
+            "search_space": {"parameters": _box(("x", "y", "z"))},
+            "forbidden": [{"z": 0}],
+        },
+    )
+    assert allowed["status"] == "ready"
+    assert allowed["manager"]["effects_estimable"] is True
+    assert allowed["blocked_runs"] == []
+    assert {row["settings"]["z"] for row in allowed["run_sheet"]} == {1.0}
+
+
+def test_curvature_follow_up_respects_a_forbidden_midpoint():
+    plan = screening_design(
+        _box(("x", "y"), high=4),
+        8,
+        seed=7,
+        centre_replicates=3,
+        reserve=1,
+        forbidden=[{"x": 3, "y": 2}],
+    )
+    assert plan["status"] == "ready"
+    follow = curvature_follow_up(plan)
+    assert _forbidden_hits(follow["runs"], {"x": 3, "y": 2}) == []
+    assert follow["reserve"] == plan["manager"]["reserved"] == 1
+    assert follow["additional_slots"] == 1
+    assert any("forbidden" in row["purpose"].lower() for row in follow["runs"])
+    for row in follow["runs"]:
+        assert row["settings"]["x"] != pytest.approx(2) or row["settings"]["y"] != pytest.approx(2)
+
+
+def test_linear_response_has_no_curvature_when_the_centre_snaps_off_the_midpoint():
+    plan = screening_design(
+        [
+            {"name": "x", "type": "float", "min": 0, "max": 6, "resolution": 2, "unit": "mm"},
+            {"name": "y", "type": "float", "min": 0, "max": 4, "resolution": 1, "unit": "mm"},
+        ],
+        8,
+        seed=7,
+        centre_replicates=3,
+        reserve=0,
+    )
+    assert plan["status"] == "ready"
+    x_level = next(level for level in plan["coding"] if level["name"] == "x")
+    assert x_level["tested_low"] == pytest.approx(0)
+    assert x_level["tested_centre"] == pytest.approx(4)
+    assert x_level["tested_high"] == pytest.approx(6)
+    outcomes = [float(row["settings"]["x"]) for row in plan["run_sheet"]]
+    report = contrast_report(plan, outcomes)
+    assert report["curvature"] == pytest.approx(0, abs=1e-8)
+    assert report["curvature_actionable"] is False
+
+
 def test_design_route_screens_and_still_space_fills(monkeypatch):
     monkeypatch.setenv("SATOR_API_KEY", "test-key")
     get_settings.cache_clear()
@@ -480,6 +584,28 @@ def _attributed_space() -> list[dict]:
         param["source"] = "pilot coater sheet PC-2"
         param["scope"] = _SCOPE
     return params
+
+
+def _box(names: tuple[str, ...], *, low: float = 0, high: float = 2) -> list[dict]:
+    return [{"name": name, "type": "float", "min": low, "max": high, "unit": "mm"} for name in names]
+
+
+def _post_design(monkeypatch, payload: dict) -> dict:
+    monkeypatch.setenv("SATOR_API_KEY", "test-key")
+    get_settings.cache_clear()
+    with TestClient(create_app()) as client:
+        response = client.post("/v1/design", json=payload, headers={"x-api-key": "test-key"})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _forbidden_hits(rows: list[dict], forbidden: dict[str, float]) -> list[dict]:
+    hits = []
+    for row in rows:
+        settings = row.get("settings") or row
+        if all(settings.get(name) == pytest.approx(value) for name, value in forbidden.items()):
+            hits.append(row)
+    return hits
 
 
 def _names() -> list[str]:

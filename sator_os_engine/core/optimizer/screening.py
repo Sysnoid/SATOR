@@ -27,18 +27,19 @@ SCREENING_COMPARISON_DEFINITION = (
     "identical physical rows."
 )
 CONTRAST_SUPPORT_RULE = (
-    "A factorial contrast is supported when the absolute value of its coded "
-    "coefficient exceeds the pure-error standard error of that coefficient. "
-    "The standard error uses the centre-repeat variance and the sum of squares "
-    "of the contrast column. Curvature is the centre mean minus the corner mean, "
-    "and it does not name the curved factor."
+    "A low-to-high effect is detectable when its absolute value exceeds its "
+    "pure-error standard error. That comparison is a screening heuristic, not "
+    "a sized test. In ±1 coding the low-to-high effect is twice the fitted "
+    "coefficient, and the standard error is reported on that same scale. "
+    "Curvature is the centre mean minus the factorial prediction at the "
+    "physical centre. It does not name the curved factor."
 )
 ACTIONABLE_RULE = (
-    "A supported contrast is actionable when its absolute value is at least "
-    "the practical margin. That margin is an outcome-unit input stored on the "
-    "plan before the coefficients are read. When the plan has no margin, no "
-    "contrast is called actionable. Curvature uses the same margin and still "
-    "does not name the curved factor."
+    "The practical margin is a low-to-high change in outcome units. A detectable "
+    "effect is actionable when its absolute low-to-high value is at least that "
+    "margin. The margin is stored on the plan before the coefficients are read. "
+    "Without it, no effect is called actionable. Curvature is compared with the "
+    "same margin in outcome units and still does not name the curved factor."
 )
 _RULE_META = {"source", "scope", "unit", "name", "settings"}
 
@@ -89,6 +90,10 @@ def screening_design(
         endpoint_scope,
         practical_margin,
     )
+    provenance["constraints"] = {
+        "forbidden": [dict(item) for item in forbidden or []],
+        "ratio_constraints": [dict(item) for item in ratio_constraints or []],
+    }
     blocked = _mixture_block(
         n,
         resolved,
@@ -164,32 +169,6 @@ def screening_design(
         )
 
     corners = _corner_rows(levels)
-    rejected = _rejected_corners(
-        corners,
-        params,
-        forbidden or [],
-        ratio_constraints,
-    )
-    if rejected:
-        shown = "; ".join(_setting_text(row["settings"]) for row in rejected[:4])
-        summary = (
-            f"The corner at {shown} is not a legal run. It was not moved. "
-            "Projecting an infeasible corner would destroy its contrasts, so the full set of "
-            "contrasts is not estimable. Intent space_filling can still spread points through "
-            "the legal region."
-        )
-        return _empty(
-            "infeasible_corner",
-            n,
-            resolved,
-            measure_text,
-            outcome_unit,
-            summary,
-            coding=levels,
-            limits=[summary],
-            provenance=provenance,
-        )
-
     minimum = (2 ** len(levels)) + centre_replicates
     physical_budget = n - reserve
     if physical_budget < minimum:
@@ -232,6 +211,27 @@ def screening_design(
         measure_text,
         outcome_unit,
     )
+    blocked_rows = _blocked_final_rows(sheet, params, forbidden or [], ratio_constraints)
+    if blocked_rows:
+        shown = "; ".join(
+            f"{item['role']} {_setting_text(item['settings'])} is {item['reason']}" for item in blocked_rows[:4]
+        )
+        summary = (
+            f"The final physical recipe is not legal. {shown}. "
+            "Those runs are not executable, and this plan makes no estimability claim from them."
+        )
+        return _empty(
+            "infeasible_corner",
+            n,
+            resolved,
+            measure_text,
+            outcome_unit,
+            summary,
+            coding=levels,
+            limits=[summary],
+            provenance=provenance,
+            blocked_runs=blocked_rows,
+        )
     return _finished_plan(
         sheet,
         levels,
@@ -265,76 +265,87 @@ def observations_from_sheet(plan: dict[str, Any]) -> dict[str, list[list[float]]
 
 
 def contrast_report(plan: dict[str, Any], outcomes: list[float]) -> dict[str, Any]:
-    """Fit the declared factorial contrasts and separate overall curvature."""
+    """Fit the corner contrasts and the residual at the physical centre."""
     sheet = list(plan.get("run_sheet") or [])
     if len(outcomes) != len(sheet):
         raise ValueError("outcomes must cover every committed run")
     names = [str(level["name"]) for level in plan.get("coding") or [] if not level.get("held")]
-    coded = np.array([[float(row["coded"][name]) for name in names] for row in sheet], dtype=float)
-    labels, matrix = _factorial_matrix(coded, names)
-    coefficients = _fit_coefficients(labels, matrix, np.asarray(outcomes, dtype=float))
-    corner_values = [float(value) for value, row in zip(outcomes, sheet, strict=True) if row["role"] == "corner"]
-    centre_values = [float(value) for value, row in zip(outcomes, sheet, strict=True) if row["role"] == "centre"]
+    levels = {str(level["name"]): level for level in plan.get("coding") or [] if not level.get("held")}
+    corner_rows = [(row, float(value)) for row, value in zip(sheet, outcomes, strict=True) if row["role"] == "corner"]
+    centre_rows = [(row, float(value)) for row, value in zip(sheet, outcomes, strict=True) if row["role"] == "centre"]
+    corner_coded = np.array([_physical_code(row, names, levels) for row, _value in corner_rows], dtype=float)
+    labels, corner_matrix = _factorial_matrix(corner_coded, names)
+    corner_values = [value for _row, value in corner_rows]
+    coefficients = _fit_coefficients(labels, corner_matrix, np.asarray(corner_values, dtype=float))
+    centre_values = [value for _row, value in centre_rows]
     curvature = None
-    if corner_values and centre_values:
-        curvature = float(np.mean(centre_values) - np.mean(corner_values))
+    if corner_rows and centre_rows:
+        fitted, *_ = np.linalg.lstsq(corner_matrix, np.asarray(corner_values, dtype=float), rcond=None)
+        centre_coded = np.array([_physical_code(row, names, levels) for row, _value in centre_rows], dtype=float)
+        _labels, centre_matrix = _factorial_matrix(centre_coded, names)
+        predicted = centre_matrix @ fitted
+        curvature = float(np.mean(centre_values) - np.mean(predicted))
     pure_error_df = max(len(centre_values) - 1, 0) if len(centre_values) > 1 else 0
-    supported, standard_error = _supported_terms(labels, matrix, coefficients, centre_values, pure_error_df)
+    supported, coefficient_se = _supported_terms(labels, corner_matrix, coefficients, centre_values, pure_error_df)
+    effect_se = None if coefficient_se is None else float(coefficient_se) * 2.0
+    effects = {name: float(value) * 2.0 for name, value in coefficients.items()}
     curvature_se = _curvature_standard_error(centre_values, len(corner_values), pure_error_df)
     curvature_detectable = curvature is not None and curvature_se is not None and abs(curvature) > curvature_se + 1e-8
     margin = plan.get("practical_margin")
     actionable: list[str] = []
     curvature_actionable = False
     if margin is not None:
-        actionable = [name for name in supported if abs(coefficients[name]) >= float(margin)]
+        actionable = [name for name in supported if abs(effects[name]) >= float(margin)]
         curvature_actionable = bool(curvature_detectable and curvature is not None and abs(curvature) >= float(margin))
+    midpoint = all(_is_geometric_midpoint(level) for level in levels.values())
     return {
         "support_rule": CONTRAST_SUPPORT_RULE,
         "actionable_rule": ACTIONABLE_RULE,
+        "effect_scale": "low_to_high",
         "coefficients": coefficients,
+        "effects": effects,
         "supported": supported,
         "actionable": actionable,
-        "standard_error": standard_error,
+        "standard_error": coefficient_se,
+        "effect_standard_error": effect_se,
         "pure_error_df": pure_error_df,
         "practical_margin": None if margin is None else float(margin),
         "curvature": curvature,
         "curvature_standard_error": curvature_se,
         "curvature_actionable": curvature_actionable,
         "curvature_identifies_factor": False,
+        "geometric_midpoint": midpoint,
+        "curvature_method": "centre minus the factorial prediction at the physical centre",
     }
 
 
 def curvature_follow_up(plan: dict[str, Any]) -> dict[str, Any]:
-    """One extra level on each screened factor, with the others held at the centre.
+    """One feasible extra level on each screened factor, with the others at the centre.
 
-    A single reserved slot cannot say which factor is curved. This is the next
-    learning batch, not a performance optimization.
+    A reserved slot that cannot hold the batch is reported as additional slots.
+    A midpoint that breaks a forbidden setting or a ratio is not proposed.
     """
     coding = [level for level in plan.get("coding") or [] if not level.get("held")]
     held = list(plan.get("held_factors") or [])
     params = list(plan.get("parameters") or [])
+    constraints = plan.get("constraints") or {}
+    forbidden = list(constraints.get("forbidden") or [])
+    ratios = list(constraints.get("ratio_constraints") or [])
     base = {str(level["name"]): float(level["tested_centre"]) for level in coding}
     base.update({str(item["name"]): float(item["value"]) for item in held})
-    runs = []
-    for level in coding:
-        raw = (float(level["tested_centre"]) + float(level["tested_high"])) / 2.0
-        settings = _snapped_settings(params, base, str(level["name"]), raw, level)
-        runs.append(
-            {
-                "varies": str(level["name"]),
-                "settings": settings,
-                "purpose": (
-                    f"Extra level of {level['name']} with the other factors at their centres. "
-                    "Disagreement with the two-level prediction, beyond pure error, locates curvature here."
-                ),
-            }
-        )
+    committed = [row.get("settings") or {} for row in plan.get("run_sheet") or []]
+    runs = [_follow_up_run(level, params, base, forbidden, ratios, committed) for level in coding]
+    executable = [row for row in runs if row["feasible"]]
+    reserve = int((plan.get("manager") or {}).get("reserved") or 0)
     return {
         "goal": "locate_curvature",
-        "minimum_runs": len(runs),
+        "minimum_runs": len(coding),
+        "reserve": reserve,
+        "additional_slots": max(0, len(executable) - reserve),
         "reason": (
-            "The centre-to-corner contrast does not name the curved factor. "
-            "One reserved slot is not enough. This batch puts one extra level on each screened factor."
+            "The centre residual does not name the curved factor. "
+            f"This batch needs {len(coding)} feasible {'run' if len(coding) == 1 else 'runs'} "
+            f"and the plan has {reserve} open {'slot' if reserve == 1 else 'slots'}."
         ),
         "runs": runs,
     }
@@ -671,28 +682,49 @@ def _corner_rows(levels: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return rows
 
 
-def _rejected_corners(
-    corners: list[dict[str, Any]],
+def _blocked_final_rows(
+    sheet: list[dict[str, Any]],
     params: list[dict[str, Any]],
     forbidden: list[dict[str, Any]],
     ratio_constraints: list[dict[str, Any]] | None,
 ) -> list[dict[str, Any]]:
-    bounds = [(float(param["min"]), float(param["max"])) for param in params]
-    names = [str(param["name"]) for param in params]
-    rejected = []
-    for corner in corners:
-        full = {
-            name: float(corner["settings"].get(name, param["min"])) for name, param in zip(names, params, strict=True)
-        }
-        # Screened settings overwrite the placeholder mins.
-        full.update({key: float(value) for key, value in corner["settings"].items()})
-        if _matches_forbidden(full, forbidden):
-            rejected.append({"settings": full})
+    blocked = []
+    seen: set[tuple[str, tuple[tuple[str, float], ...]]] = set()
+    for row in sheet:
+        settings = {str(key): float(value) for key, value in row["settings"].items()}
+        reason = _setting_violation(settings, params, forbidden, ratio_constraints)
+        if reason is None:
             continue
-        vector = np.array([full[name] for name in names], dtype=float)
-        if ratio_constraints and not is_feasible(vector, bounds, None, ratio_constraints):
-            rejected.append({"settings": full})
-    return rejected
+        key = (str(row["role"]), tuple(sorted((name, round(value, 8)) for name, value in settings.items())))
+        if key in seen:
+            continue
+        seen.add(key)
+        blocked.append({"role": row["role"], "settings": settings, "reason": reason})
+    return blocked
+
+
+def _setting_violation(
+    settings: dict[str, float],
+    params: list[dict[str, Any]],
+    forbidden: list[dict[str, Any]],
+    ratio_constraints: list[dict[str, Any]] | None,
+) -> str | None:
+    names = [str(param["name"]) for param in params]
+    for param in params:
+        name = str(param["name"])
+        if name not in settings:
+            return f"missing {name}"
+        value = float(settings[name])
+        if value < float(param["min"]) - 1e-8 or value > float(param["max"]) + 1e-8:
+            return f"outside the declared bounds for {name}"
+    if _matches_forbidden(settings, forbidden):
+        return "a forbidden setting"
+    if ratio_constraints:
+        bounds = [(float(param["min"]), float(param["max"])) for param in params]
+        vector = np.array([float(settings[name]) for name in names], dtype=float)
+        if not is_feasible(vector, bounds, None, ratio_constraints):
+            return "outside a declared ratio"
+    return None
 
 
 def _matches_forbidden(settings: dict[str, float], forbidden: list[dict[str, Any]]) -> bool:
@@ -708,6 +740,81 @@ def _matches_forbidden(settings: dict[str, float], forbidden: list[dict[str, Any
         if matched:
             return True
     return False
+
+
+def _follow_up_run(
+    level: dict[str, Any],
+    params: list[dict[str, Any]],
+    base: dict[str, float],
+    forbidden: list[dict[str, Any]],
+    ratios: list[dict[str, Any]],
+    committed: list[dict[str, Any]],
+) -> dict[str, Any]:
+    name = str(level["name"])
+    rejected: list[tuple[dict[str, float], str]] = []
+    for raw in _follow_up_raw_levels(level):
+        settings = _snapped_settings(params, base, name, raw, level)
+        if abs(float(settings[name]) - float(level["tested_centre"])) <= 1e-8:
+            continue
+        if any(_same_settings(settings, existing) for existing in committed):
+            continue
+        reason = _setting_violation(settings, params, forbidden, ratios) if params else None
+        if reason is not None:
+            rejected.append((settings, reason))
+            continue
+        purpose = (
+            f"Extra level of {name} with the other factors at their centres. "
+            "Disagreement with the two-level prediction, beyond pure error, locates curvature here."
+        )
+        if rejected:
+            shown, why = rejected[0]
+            purpose = (
+                f"The setting {_setting_text(shown)} is {why}. "
+                f"This run uses {_setting_text(settings)} instead, with the other factors at their centres."
+            )
+        return {"varies": name, "feasible": True, "settings": settings, "purpose": purpose}
+    if rejected:
+        detail = "; ".join(f"{_setting_text(settings)} is {why}" for settings, why in rejected[:3])
+        purpose = f"No feasible extra level of {name}. {detail}."
+    else:
+        purpose = f"No distinct extra level of {name} is available at the declared resolution."
+    return {"varies": name, "feasible": False, "settings": None, "purpose": purpose}
+
+
+def _follow_up_raw_levels(level: dict[str, Any]) -> list[float]:
+    centre = float(level["tested_centre"])
+    low = float(level["tested_low"])
+    high = float(level["tested_high"])
+    raws = [(centre + high) / 2.0, (centre + low) / 2.0]
+    step = level.get("resolution")
+    if step not in (None, 0, 0.0):
+        raws.extend([centre + float(step), centre - float(step)])
+    else:
+        raws.extend([high, low])
+    return raws
+
+
+def _same_settings(left: dict[str, Any], right: dict[str, Any]) -> bool:
+    keys = set(left) | set(right)
+    return all(abs(float(left.get(key, 0.0)) - float(right.get(key, 0.0))) <= 1e-6 for key in keys)
+
+
+def _physical_code(row: dict[str, Any], names: list[str], levels: dict[str, dict[str, Any]]) -> list[float]:
+    coded = []
+    for name in names:
+        level = levels[name]
+        span = float(level["tested_high"]) - float(level["tested_low"])
+        physical = float(row["settings"][name])
+        if span == 0.0:
+            coded.append(0.0)
+        else:
+            coded.append((physical - float(level["tested_low"])) / span * 2.0 - 1.0)
+    return coded
+
+
+def _is_geometric_midpoint(level: dict[str, Any]) -> bool:
+    midpoint = (float(level["tested_low"]) + float(level["tested_high"])) / 2.0
+    return abs(float(level["tested_centre"]) - midpoint) <= 1e-8
 
 
 def _forbidden_settings(rule: dict[str, Any]) -> dict[str, Any]:
@@ -1004,6 +1111,7 @@ def _package(
     held_factors: list[dict[str, Any]] | None = None,
     model_rank: int | None = None,
     provenance: dict[str, Any] | None = None,
+    blocked_runs: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     sheet = list(run_sheet or [])
     names = list(parameter_names or [])
@@ -1029,6 +1137,8 @@ def _package(
         "measure": measure,
         "outcome_unit": outcome_unit,
         "practical_margin": None if provenance is None else provenance.get("practical_margin"),
+        "constraints": dict((provenance or {}).get("constraints") or {"forbidden": [], "ratio_constraints": []}),
+        "blocked_runs": list(blocked_runs or []),
         "rules": _annotate_references(list((provenance or {}).get("rules") or []), sheet),
         "unattributed": list((provenance or {}).get("unattributed") or []),
         "manager": manager,
@@ -1053,6 +1163,7 @@ def _empty(
     limits: list[str] | None = None,
     narrower_questions: list[dict[str, Any]] | None = None,
     provenance: dict[str, Any] | None = None,
+    blocked_runs: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     manager = _base_manager(
         n,
@@ -1061,7 +1172,16 @@ def _empty(
         limits=limits or [],
         narrower_questions=narrower_questions or [],
     )
-    return _package(status, seed, measure, outcome_unit, manager, coding=coding, provenance=provenance)
+    return _package(
+        status,
+        seed,
+        measure,
+        outcome_unit,
+        manager,
+        coding=coding,
+        provenance=provenance,
+        blocked_runs=blocked_runs,
+    )
 
 
 def _base_manager(n: int, summary: str, *, effects_estimable: bool, **extra: Any) -> dict[str, Any]:

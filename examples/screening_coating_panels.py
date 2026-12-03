@@ -126,16 +126,17 @@ def main() -> None:
     print(report["actionable_rule"])
     print(f"Practical margin stored on the plan: {report['practical_margin']:g} min.")
     for name, value in report["coefficients"].items():
+        effect = report["effects"][name]
         if name in report["actionable"]:
             mark = "actionable"
         elif name in report["supported"]:
             mark = "detectable, below the margin"
         else:
             mark = "not detectable"
-        print(f"  {name}: {value:+.3f} min per coded unit ({mark})")
-    print(f"  pure-error standard error of a coded coefficient: {report['standard_error']:.3f} min")
+        print(f"  {name}: low-to-high {effect:+.3f} min (coded coefficient {value:+.3f}, {mark})")
+    print(f"  low-to-high pure-error standard error: {report['effect_standard_error']:.3f} min")
     curvature_mark = "actionable" if report["curvature_actionable"] else "not actionable"
-    print(f"  curvature (centre mean minus corner mean): {report['curvature']:+.3f} min ({curvature_mark})")
+    print(f"  curvature (centre residual at the physical centre): {report['curvature']:+.3f} min ({curvature_mark})")
     print("  Curvature here does not name the curved factor.")
     print()
     print("Next learning batch, to locate curvature")
