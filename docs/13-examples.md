@@ -530,8 +530,8 @@ Five examples under `examples/materials_*` score a held-out material decision wi
 | Drying | `python examples/materials_drying/run.py` | Minutes to 13% wet basis at an unseen temperature and thickness |
 | Viscosity | `python examples/materials_viscosity/run.py` | Flow curve of an unseen xanthan preparation |
 | Epoxy cure | `python examples/materials_cure/run.py` | Minutes to 50% conversion on an unseen hold and an unseen ramp |
-| Cement hydration | `python examples/materials_hydration/run.py` | Heat at 168 h and the main-peak time for an unseen paste |
-| Concrete strength | `python examples/materials_strength/run.py` | 28-day compressive strength for an unseen mix |
+| Cement hydration | `python examples/materials_hydration/run.py` | Heat at 168 h and the main peak, using the last sample at or before 8 h |
+| Concrete strength | `python examples/materials_strength/run.py` | 28-day strength as a day-7 forecast, and again as a retrospective reconstruction |
 
 Each script's docstring names the source dataset and the holdout rule.
 

@@ -90,7 +90,7 @@ python .\examples\materials_hydration\run.py
 python .\examples\materials_strength\run.py
 ```
 
-Drying scores the time to reach 13% wet basis on an unseen temperature and slice thickness. Viscosity scores an unseen xanthan flow curve. Cure scores the time to 50% conversion on a held-out isothermal hold and a held-out ramp. Hydration scores seven-day heat and the main peak for an unseen cement paste. Strength scores 28-day compressive strength for an unseen concrete mix. The protocol for each example is the docstring of its `run.py`.
+Drying scores the time to reach 13% wet basis on an unseen temperature and slice thickness. Viscosity scores an unseen xanthan flow curve. Cure scores the time to 50% conversion on a held-out isothermal hold and a held-out ramp. Hydration scores seven-day heat and the main peak from the last calorimetry sample at or before 8 h. Strength scores 28-day compressive strength twice: a day-7 forecast, and a retrospective reconstruction that may use a later break. The protocol for each example is the docstring of its `run.py`.
 
 ## 8. What each demo does
 

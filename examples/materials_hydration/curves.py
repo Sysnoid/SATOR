@@ -51,12 +51,33 @@ class Paste:
     heat_j_g: np.ndarray
 
     def at(self, hour: float) -> tuple[float, float]:
-        """Heat flow and released heat interpolated to one age."""
+        """Heat flow and released heat interpolated on this trace.
+
+        The samples on either side of the hour are both used. A forecast
+        calls through() first, so a sample after the origin is not here.
+        """
         if hour < float(self.time_h[0]) or hour > float(self.time_h[-1]):
             raise RuntimeError(f"{self.cement_id} does not cover {hour:g} h")
         flow = float(np.interp(hour, self.time_h, self.flow_w_g))
         heat = float(np.interp(hour, self.time_h, self.heat_j_g))
         return flow, heat
+
+    def through(self, origin_h: float) -> Paste:
+        """Samples at or before origin_h. The last of those samples is the boundary."""
+        keep = self.time_h <= origin_h
+        if not np.any(keep):
+            raise RuntimeError(f"{self.cement_id} has no sample at or before {origin_h:g} h")
+        return Paste(
+            self.cement_id,
+            self.filename,
+            self.name,
+            self.family,
+            self.blaine_m2_kg,
+            self.water_binder,
+            np.array(self.time_h[keep], copy=True),
+            np.array(self.flow_w_g[keep], copy=True),
+            np.array(self.heat_j_g[keep], copy=True),
+        )
 
 
 def fetch_archive(dest: Path) -> None:

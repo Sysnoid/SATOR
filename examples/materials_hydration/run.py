@@ -1,4 +1,4 @@
-"""Predict seven-day heat and the main peak for an unseen cement paste.
+"""Predict seven-day heat and the main peak from calorimetry available at eight hours.
 
 One command, from the repository root:
 
@@ -37,6 +37,10 @@ from predict import (  # noqa: E402
 HERE = Path(__file__).resolve().parent
 ARCHIVE = HERE / "data" / "isothermal-calorimetry-cements.zip"
 OUTPUTS = HERE / "outputs"
+# Review on 2026-12-03. Those features interpolated across the sample after 8 h.
+PREVIOUS_GP_HEAT_MAE = 14.2
+PREVIOUS_GP_PEAK_MAE = 0.97
+PREVIOUS_PEAKS_SCORED = 64
 
 
 def main() -> None:
@@ -86,9 +90,14 @@ def _print_source(pastes: list[Paste], digest: str, chosen: str) -> None:
     peaks = [main_peak(paste) for paste in pastes if paste.cement_id != chosen]
     observed = [peak for peak in peaks if peak is not None]
     print(
-        f"frozen window: first {WINDOW_H:g} h. Frozen horizon: heat at {HORIZON_H:g} h. "
+        f"forecast origin: {WINDOW_H:g} h, last sample at or before that time. "
+        f"Scored horizon: heat at {HORIZON_H:g} h. "
         f"Development main peaks inside the record: {len(observed)} of {len(peaks)}, "
         f"earliest {min(observed):.1f} h."
+    )
+    print(
+        "median shape pools every training paste. "
+        "Support compares boundary heat inside the cement family."
     )
     print(f"primary holdout: CEM I id {chosen}, the lower central CEM I identity. Hidden as a whole paste.")
 
@@ -96,11 +105,14 @@ def _print_source(pastes: list[Paste], digest: str, chosen: str) -> None:
 def _print_primary(result: HoldoutResult) -> None:
     paste = result.paste
     peak = "before the record" if result.measured_peak_h is None else f"{result.measured_peak_h:.1f} h"
+    gap_min = (WINDOW_H - result.decision_age_h) * 60.0
     print(
         f"\n{paste.cement_id} {paste.family}  {paste.name}  support {result.support}  "
         f"w/b {paste.water_binder:g}  Blaine {paste.blaine_m2_kg:.0f} m2/kg"
     )
-    print(f"measured heat at {HORIZON_H:g} h: {result.measured_heat_j_g:.0f} J/g    main peak: {peak}")
+    print(f"decision sample: {result.decision_age_h:.3f} h, {gap_min:.1f} min before {WINDOW_H:g} h")
+    measured = "n/a" if result.measured_heat_j_g is None else f"{result.measured_heat_j_g:.0f} J/g"
+    print(f"measured heat at {HORIZON_H:g} h: {measured}    main peak: {peak}")
     for method in result.methods:
         heat = "n/a" if method.heat_j_g is None else f"{method.heat_j_g:.0f} J/g ({method.heat_error_j_g:+.0f})"
         if method.peak_h is None:
@@ -136,6 +148,16 @@ def _plot(result: HoldoutResult, path: Path) -> None:
             flow_axis.axvline(method.peak_h, color=color, lw=0.8, ls="--")
     for axis in axes:
         axis.axvline(WINDOW_H, color="0.4", lw=0.7, ls=":")
+        axis.axvline(result.decision_age_h, color="0.2", lw=0.8, ls="--")
+    view = paste.through(WINDOW_H)
+    heat_axis.scatter(
+        [result.decision_age_h],
+        [view.heat_j_g[-1]],
+        color="black",
+        s=18,
+        zorder=4,
+        label="decision sample",
+    )
     heat_axis.set_xlim(0.0, HORIZON_H)
     flow_axis.set_xlim(0.0, 36.0)
     heat_axis.set_xlabel("Time (h)")
@@ -161,6 +183,7 @@ def _write_table(results: list[HoldoutResult], path: Path) -> None:
                 "support",
                 "blaine_m2_kg",
                 "water_binder",
+                "decision_age_h",
                 "measured_heat_168h_J_g",
                 "measured_peak_h",
                 "method",
@@ -181,7 +204,8 @@ def _write_table(results: list[HoldoutResult], path: Path) -> None:
                         result.support,
                         f"{paste.blaine_m2_kg:.0f}",
                         f"{paste.water_binder:.2f}",
-                        f"{result.measured_heat_j_g:.2f}",
+                        f"{result.decision_age_h:.4f}",
+                        "" if result.measured_heat_j_g is None else f"{result.measured_heat_j_g:.2f}",
                         "" if result.measured_peak_h is None else f"{result.measured_peak_h:.4f}",
                         method.name,
                         "" if method.heat_j_g is None else f"{method.heat_j_g:.2f}",
@@ -206,9 +230,10 @@ def _print_table(results: list[HoldoutResult], chosen: str) -> None:
         paste = result.paste
         by_name = {method.name: method for method in result.methods}
         peak = "n/a" if result.measured_peak_h is None else f"{result.measured_peak_h:.1f}"
+        measured = float("nan") if result.measured_heat_j_g is None else result.measured_heat_j_g
         print(
             f"{paste.cement_id:<5} {paste.family:<18} {result.support:<15} "
-            f"{result.measured_heat_j_g:7.0f}    {_signed(by_name['median'].heat_error_j_g):>7}  "
+            f"{measured:7.0f}    {_signed(by_name['median'].heat_error_j_g):>7}  "
             f"{_signed(by_name['exponential'].heat_error_j_g):>7}  {_signed(by_name['gp'].heat_error_j_g):>7}   "
             f"{peak:>5}  {_signed(by_name['median'].peak_late_h):>6} {_signed(by_name['exponential'].peak_late_h):>6} "
             f"{_signed(by_name['gp'].peak_late_h):>6}"
@@ -217,8 +242,22 @@ def _print_table(results: list[HoldoutResult], chosen: str) -> None:
 
 
 def _print_summary(results: list[HoldoutResult]) -> None:
-    print("\nsummary, median absolute error")
+    gaps_min = [(WINDOW_H - result.decision_age_h) * 60.0 for result in results]
+    exact = sum(abs(result.decision_age_h - WINDOW_H) <= 1e-9 for result in results)
+    print(
+        f"\ndecision sample: last observation at or before {WINDOW_H:g} h. "
+        f"Gap median {_median(gaps_min):.1f} min, max {max(gaps_min):.1f} min. "
+        f"Exact {WINDOW_H:g} h samples: {exact} of {len(results)}."
+    )
+    print("median shape: every other paste. Support label: boundary heat within the cement family.")
+    print(
+        f"previous review, interpolated across the next sample: "
+        f"GP median abs {PREVIOUS_GP_HEAT_MAE:.1f} J/g and {PREVIOUS_GP_PEAK_MAE:.2f} h, "
+        f"{PREVIOUS_PEAKS_SCORED} peaks."
+    )
+    print("this replay, sample at or before the origin, median absolute error")
     missed = sum(result.measured_peak_h is None for result in results)
+    scored_heat = sum(result.measured_heat_j_g is not None for result in results)
     for name in ("median", "exponential", "gp"):
         heat = [
             abs(method.heat_error_j_g)
@@ -233,8 +272,8 @@ def _print_summary(results: list[HoldoutResult]) -> None:
             if method.name == name and method.peak_late_h is not None
         ]
         print(
-            f"  {name:12} heat {_median(heat):5.1f} J/g    peak {_median(peak):4.2f} h"
-            f"    peak scored {len(peak)}  peak before record {missed}"
+            f"  {name:12} heat {_median(heat):5.1f} J/g ({len(heat)} of {scored_heat})"
+            f"    peak {_median(peak):4.2f} h ({len(peak)} scored, {missed} before the record)"
         )
 
 
