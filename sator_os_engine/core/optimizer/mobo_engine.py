@@ -123,6 +123,67 @@ def _decode_latent(
     return x, block, z_actual
 
 
+def _requested_face_fraction(cfg) -> float:
+    advanced = getattr(cfg, "advanced", None) or {}
+    try:
+        value = float(advanced.get("face_fraction", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    if not np.isfinite(value):
+        return 0.0
+    return float(min(max(value, 0.0), 1.0))
+
+
+def _overlay_face_candidates(
+    cand: torch.Tensor,
+    *,
+    fraction: float,
+    encoder,
+    model,
+    history: np.ndarray,
+    bounds: list[tuple[float, float]],
+    groups: list[dict[str, Any]],
+    tdtype,
+    tdevice,
+) -> tuple[torch.Tensor, int]:
+    """Replace the last reserved rows with the best posterior face recipes."""
+    from .mixture import face_candidates, reserved_face_slots, restore_sum_scale
+
+    slots = reserved_face_slots(fraction, int(cand.shape[0]), n_rows=int(len(history)))
+    pool = face_candidates(bounds, groups)
+    if slots == 0 or pool.size == 0:
+        return cand, 0
+    keep = int(cand.shape[0]) - slots
+    occupied = [np.asarray(history, dtype=float)]
+    if keep > 0:
+        kept = cand[:keep].detach().cpu().numpy()
+        restored = [restore_sum_scale(encoder.inverse(row), groups) for row in kept]
+        occupied.append(np.vstack(restored))
+    chosen: list[np.ndarray] = []
+    encoded = encoder.forward(pool)
+    scored = torch.tensor(np.atleast_2d(encoded), dtype=tdtype, device=tdevice)
+    mean = model.models[0].posterior(scored).mean.detach().cpu().numpy().reshape(-1)
+    for index in np.argsort(-mean):
+        recipe = np.asarray(pool[int(index)], dtype=float)
+        nearest = [
+            float(np.min(np.max(np.abs(block - recipe.reshape(1, -1)), axis=1))) for block in occupied if block.size
+        ]
+        if nearest and min(nearest) <= 1e-3:
+            continue
+        chosen.append(recipe)
+        occupied.append(recipe.reshape(1, -1))
+        if len(chosen) == slots:
+            break
+    if not chosen:
+        return cand, 0
+    updated = cand.clone()
+    start = int(cand.shape[0]) - len(chosen)
+    for offset, recipe in enumerate(chosen):
+        coordinate = np.asarray(encoder.forward(recipe), dtype=float).reshape(-1)
+        updated[start + offset] = torch.tensor(coordinate, dtype=tdtype, device=tdevice)
+    return updated, len(chosen)
+
+
 def run_optimization(
     req: OptimizeRequest,
     device: str = "cpu",
@@ -216,7 +277,7 @@ def _run_optimization_locked(
     pc_mins = pc_maxs = pc_range = None
     Z = None
     if use_ilr:
-        from .mixture import MixtureEncoder
+        from .mixture import MixtureEncoder, restore_sum_scale
         from .utils import PLAIN_DIRECTIONAL_GOALS, THRESHOLD_GOALS
 
         allowed = PLAIN_DIRECTIONAL_GOALS | THRESHOLD_GOALS
@@ -443,6 +504,21 @@ def _run_optimization_locked(
         ]
         supports = [{"indices": ingredient_idx}] if ingredient_idx else []
 
+    face_fraction = _requested_face_fraction(cfg)
+    reserved_faces = 0
+    if use_ilr and encoder is not None and not scoring_supplied and n_obj == 1 and face_fraction > 0.0:
+        cand, reserved_faces = _overlay_face_candidates(
+            cand,
+            fraction=face_fraction,
+            encoder=encoder,
+            model=model,
+            history=X_np,
+            bounds=search_bounds,
+            groups=groups,
+            tdtype=tdtype,
+            tdevice=tdevice,
+        )
+
     def _original_recipe(raw: np.ndarray) -> tuple[np.ndarray, bool, dict[str, Any]]:
         recipe, ok = apply_cardinality(
             raw,
@@ -586,7 +662,8 @@ def _run_optimization_locked(
                 reconstructed["feasible"] = bool(candidate_feasible)
         elif use_ilr and encoder is not None:
             z_requested = requested.detach().cpu().numpy().reshape(-1)
-            x_vec, candidate_feasible, cand_dict = _original_recipe(encoder.inverse(z_requested).reshape(-1))
+            restored = restore_sum_scale(encoder.inverse(z_requested).reshape(-1), groups)
+            x_vec, candidate_feasible, cand_dict = _original_recipe(restored)
             z_actual = encoder.forward(x_vec).reshape(-1)
             encoded = z_requested.tolist()
             encoded_actual = z_actual.tolist()
@@ -809,6 +886,8 @@ def _run_optimization_locked(
         "feasibility_model": prepared["feasibility"] is not None,
         "mixed_model": bool(use_mixed),
         "mixture_transform": "ilr" if use_ilr else "none",
+        "face_fraction": face_fraction,
+        "reserved_faces": int(reserved_faces),
         "model": str(getattr(cfg, "model", "gp") or "gp").strip().lower(),
         "route": str(getattr(cfg, "route", "direct") or "direct").strip().lower(),
         "pca_search": "x" if pca_in_x else "none",

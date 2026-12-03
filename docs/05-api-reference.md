@@ -125,14 +125,14 @@ Supported `goal` values and their extra fields are detailed in
 | `use_pca` | bool | `false` | Fit PCA on `X` for modeling and/or visualization. |
 | `pca_dimension` | int or `"auto"` | — | Required when `use_pca=true`. `1 <= k <= min(n-1, d)`, or `"auto"` for 95% variance capped at 10. |
 | `pca_margin` | float | `0` | Kept for compatibility. PCA acquisition searches in the original variables, so the latent margin is not the search box. |
-| `parameter_scaling` | `none` \| `standardize` \| `minmax` | `minmax` | Input transform. Default min-max uses the search bounds. |
+| `parameter_scaling` | `none` \| `standardize` \| `minmax` | `minmax` | Input transform. Default min-max uses the data envelope. A mixed model applies it to continuous columns only. |
 | `value_normalization` | `none` \| `standardize` \| `minmax` | `standardize` | Outcome transform inside the GP. |
 | `target_tolerance` | float | — | Tolerance band around target-attainment goals. |
 | `target_variance_penalty` | float | — | Variance weighting for `goal="target"`. |
 | `sum_constraints` | array | — | `[{"indices":[0,1],"target_sum":1.0}, ...]` |
 | `ratio_constraints` | array | — | `[{"i":0,"j":1,"min_ratio":0.5,"max_ratio":2.0}, ...]`. A declared ratio keeps the denominator at least `1e-4` unless `min_denominator` is set. |
 | `ingredient_rules` | object | — | `{"max_nonzero": 4, "min_dose": 0.02}` inside each sum group. |
-| `mixture_transform` | `none` \| `ilr` | `none` | ILR coordinates for sum groups. Not combined with PCA or categoricals. |
+| `mixture_transform` | `none` \| `ilr` | `none` | ILR coordinates for sum groups. The inverse is scaled onto the declared sum before projection. Not combined with PCA or categoricals. |
 | `return_maps` | bool | `false` | Return GP posterior maps in the response. |
 | `map_space` | `input` \| `pca` | `input` | Coordinate system for returned maps. |
 | `map_resolution` | `[nx, ny, (nz)]` | — | Grid resolution for maps. |

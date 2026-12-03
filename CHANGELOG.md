@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **Mixtures and mixed inputs:** an ILR proposal is scaled back onto each group's declared sum before projection, so a sparse blend is not smeared across every ingredient. A mixed GP scales the continuous columns only, and category indices stay integers. `advanced.face_fraction` can reserve face recipes and defaults to 0.
 - **Lab checks:** `n_replicates` repeats each new recipe in the batch, and `repeat_best` adds one well that remakes the best recipe so far. `POST /v1/validate` reports duplicates, out-of-bounds rows, sums off target, missing values, and collinear columns. `sator_os_engine.client.SatorClient` submits a job and polls for the result, with optional pandas helpers.
 - **Lab sheet:** `route: "auto"` chooses a standard GP, MAP-SAAS, or a trust region from the number of rows and inputs and returns the reason. `batch_mass` adds a gram sheet for the batch. A parameter `resolution` rounds that ingredient to a weighable step, and the largest ingredient in each sum group absorbs the remainder so the sum stays exact.
 - **Surrogates:** `model: "saas_map"` fits a MAP sparse GP and `model: "saas"` fits the fully Bayesian SAAS prior with NUTS. `model: "kpls"` uses a Matern kernel on partial-least-squares scores while the search stays in the original variables. `route: "trust_region"` replays a TuRBO box from the ordered dataset and searches inside it. `model: "gp"` and `route: "direct"` stay the defaults.

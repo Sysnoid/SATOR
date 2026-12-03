@@ -153,6 +153,40 @@ def _input_transform(tX: torch.Tensor, bounds: torch.Tensor | None, scaling: str
     return Normalize(d=d)
 
 
+def _continuous_indices(d: int, cat_dims: list[int]) -> list[int]:
+    cats: set[int] = set()
+    for raw in cat_dims:
+        idx = int(raw)
+        cats.add(idx if idx >= 0 else d + idx)
+    return [i for i in range(d) if i not in cats]
+
+
+def _mixed_input_transform(
+    tX: torch.Tensor,
+    bounds: torch.Tensor | None,
+    scaling: str | None,
+    cat_dims: list[int],
+):
+    """Scale continuous columns only. Category indices must stay integers."""
+    mode = (scaling or "minmax").strip().lower()
+    if mode == "none":
+        return None
+    d = int(tX.shape[-1])
+    continuous = _continuous_indices(d, cat_dims)
+    if not continuous:
+        return None
+    if mode == "standardize":
+        mean = torch.zeros(d, dtype=tX.dtype, device=tX.device)
+        std = torch.ones(d, dtype=tX.dtype, device=tX.device)
+        cols = tX[..., continuous]
+        mean[continuous] = cols.mean(dim=0)
+        std[continuous] = cols.std(dim=0, unbiased=False).clamp_min(1e-6)
+        return _FixedStandardize(mean, std)
+    if bounds is not None:
+        return Normalize(d=d, indices=continuous, bounds=_data_envelope(tX, bounds))
+    return Normalize(d=d, indices=continuous)
+
+
 def _data_envelope(tX: torch.Tensor, bounds: torch.Tensor, widen: float = 0.1) -> torch.Tensor:
     data_lo = tX.min(dim=0).values
     data_hi = tX.max(dim=0).values
@@ -273,7 +307,7 @@ def build_models(
                 yi,
                 cat_dims=cat_dims,
                 train_Yvar=yvar_i,
-                input_transform=None,
+                input_transform=_mixed_input_transform(xi, bounds, scaling, cat_dims),
                 outcome_transform=outcome,
             )
         elif kind == "saas_map":
@@ -327,7 +361,7 @@ def build_models(
                     tX,
                     yf,
                     cat_dims=cat_dims,
-                    input_transform=None,
+                    input_transform=_mixed_input_transform(tX, bounds, scaling, cat_dims),
                     outcome_transform=Standardize(m=1),
                 )
             else:
