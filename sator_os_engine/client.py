@@ -70,6 +70,7 @@ class SatorClient:
 
         A payload without `intent` remains a space-filling Sobol design.
         `intent: "screening"` returns the factorial run sheet from the same route.
+        `intent: "split_plot"` returns the shared-cycle schedule from the same route.
         """
         return self._json("POST", "/v1/design", payload)
 

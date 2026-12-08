@@ -32,7 +32,7 @@ or use `Authorization: Bearer <SATOR_API_KEY>`. Health probes and metrics are pu
 | `GET`  | `/livez`                         | Liveness probe, always returns `{"status":"ok"}` |
 | `GET`  | `/readyz`                        | Readiness probe |
 | `GET`  | `/metrics`                       | Prometheus metrics *(if `SATOR_ENABLE_METRICS=true`)* |
-| `POST` | `/v1/design`                     | Plan a first batch with a space-filling or screening design *(sync)* |
+| `POST` | `/v1/design`                     | Plan a first batch with a space-filling, screening or split-plot design *(sync)* |
 | `POST` | `/v1/optimize`                   | Submit an optimization job *(async)* |
 | `POST` | `/v1/explain`                    | Score supplied recipes and explain them *(async)* |
 | `POST` | `/v1/validate`                   | Check a dataset for duplicates, bounds, sums, missing values, and collinear columns |
@@ -374,7 +374,9 @@ When the budget is short, the response has status `insufficient_budget`, the min
 
 Each factor range, forbidden corner, reference formulation, hard-to-change factor, and the endpoint is echoed under `rules` with `source`, `unit`, and `scope`. A rule that omits one of those is listed in `unattributed` and the sheet is still returned. Forbidden settings and ratios are checked on the final physical row, including factors held at their centres. A blocked row is listed in `blocked_runs` and is not executable. The curvature follow-up uses those same checks. `practical_margin` is a low-to-high change in the outcome unit, stored on the plan before any result is read. In ±1 coding that change is twice the fitted coefficient, and the reported effect standard error uses the same scale. Clearing one standard error is a screening heuristic. With no margin, an effect can be detectable and none are called actionable. Curvature is the centre residual after the factorial prediction at the physical centre, so a snapped centre that is not the geometric midpoint does not invent curvature for a linear response.
 
-`SatorClient.design` posts this body to `/v1/design`. The twelve-slot coating example is `python examples/screening_coating_panels.py`. It does not need a server. After the sheet is filled, `observations_from_sheet` builds `dataset.X` and `dataset.Y` for the existing optimize request.
+`SatorClient.design` posts this body to `/v1/design`. The twelve-slot coating example is `python examples/screening_coating_panels.py`. It does not need a server. After the sheet is filled, `observations_from_sheet` builds `dataset.X` and `dataset.Y` for the existing optimize request. A factor marked hard to change still returns a treatment list with `effects_estimable` false, and `contrast_report` on that list makes no actionable claim: the list has no record of independent cycles.
+
+`intent: "split_plot"` plans one two-level cycle factor and one two-level panel factor inside a named block such as a day. `days`, `cycles_per_day`, and `reserve_days` count oven cycles separately from panels. `n` is the panel count and must equal `days * cycles_per_day * 2`. `improvement` and `practical_margin` are stored before any outcome is read. Run the constructed example with `python examples/split_plot_shared_oven.py`. An optional arithmetic check reads a locally supplied table with `Block`, `Variety`, `nitro` and `yield` columns: `python examples/split_plot_oats_check.py path/to/oats.csv`.
 
 ## 5.7 Error format
 

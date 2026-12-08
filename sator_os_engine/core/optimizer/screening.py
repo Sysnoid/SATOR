@@ -265,7 +265,17 @@ def observations_from_sheet(plan: dict[str, Any]) -> dict[str, list[list[float]]
 
 
 def contrast_report(plan: dict[str, Any], outcomes: list[float]) -> dict[str, Any]:
-    """Fit the corner contrasts and the residual at the physical centre."""
+    """Fit the corner contrasts and the residual at the physical centre.
+
+    A treatment list that still needs blocking has no independent cycles.
+    That report makes no estimability claim.
+    """
+    if plan.get("status") == "needs_blocking":
+        return _unclaimed_contrast(
+            plan,
+            "This treatment list has no record of independent cycles. "
+            "Panel-level contrasts are not estimable until the cycles are scheduled.",
+        )
     sheet = list(plan.get("run_sheet") or [])
     if len(outcomes) != len(sheet):
         raise ValueError("outcomes must cover every committed run")
@@ -289,7 +299,10 @@ def contrast_report(plan: dict[str, Any], outcomes: list[float]) -> dict[str, An
     supported, coefficient_se = _supported_terms(labels, corner_matrix, coefficients, centre_values, pure_error_df)
     effect_se = None if coefficient_se is None else float(coefficient_se) * 2.0
     effects = {name: float(value) * 2.0 for name, value in coefficients.items()}
-    curvature_se = _curvature_standard_error(centre_values, len(corner_values), pure_error_df)
+    weight_ss = None
+    if corner_rows and centre_rows:
+        weight_ss = _prediction_weight_ss(corner_matrix, centre_matrix)
+    curvature_se = _curvature_standard_error(centre_values, weight_ss, pure_error_df)
     curvature_detectable = curvature is not None and curvature_se is not None and abs(curvature) > curvature_se + 1e-8
     margin = plan.get("practical_margin")
     actionable: list[str] = []
@@ -316,6 +329,8 @@ def contrast_report(plan: dict[str, Any], outcomes: list[float]) -> dict[str, An
         "curvature_identifies_factor": False,
         "geometric_midpoint": midpoint,
         "curvature_method": "centre minus the factorial prediction at the physical centre",
+        "estimable": True,
+        "reason": None,
     }
 
 
@@ -954,11 +969,55 @@ def _annotate_references(rules: list[dict[str, Any]], sheet: list[dict[str, Any]
     return annotated
 
 
-def _curvature_standard_error(centre_values: list[float], n_corners: int, pure_error_df: int) -> float | None:
-    if pure_error_df <= 0 or len(centre_values) < 2 or n_corners < 1:
+def _unclaimed_contrast(plan: dict[str, Any], reason: str) -> dict[str, Any]:
+    margin = plan.get("practical_margin")
+    return {
+        "support_rule": CONTRAST_SUPPORT_RULE,
+        "actionable_rule": ACTIONABLE_RULE,
+        "effect_scale": "low_to_high",
+        "coefficients": {},
+        "effects": {},
+        "supported": [],
+        "actionable": [],
+        "standard_error": None,
+        "effect_standard_error": None,
+        "pure_error_df": 0,
+        "practical_margin": None if margin is None else float(margin),
+        "curvature": None,
+        "curvature_standard_error": None,
+        "curvature_actionable": False,
+        "curvature_identifies_factor": False,
+        "geometric_midpoint": None,
+        "curvature_method": "centre minus the factorial prediction at the physical centre",
+        "estimable": False,
+        "reason": reason,
+    }
+
+
+def _prediction_weight_ss(corner_matrix: np.ndarray, centre_matrix: np.ndarray) -> float | None:
+    """Sum of squared weights of the mean factorial prediction at the centres."""
+    if corner_matrix.size == 0 or centre_matrix.size == 0:
+        return None
+    if int(np.linalg.matrix_rank(corner_matrix, tol=1e-8)) < int(corner_matrix.shape[1]):
+        return None
+    gram = corner_matrix.T @ corner_matrix
+    try:
+        solved = np.linalg.solve(gram, np.mean(centre_matrix, axis=0))
+    except np.linalg.LinAlgError:
+        return None
+    weights = corner_matrix @ solved
+    return float(np.dot(weights, weights))
+
+
+def _curvature_standard_error(
+    centre_values: list[float],
+    weight_ss: float | None,
+    pure_error_df: int,
+) -> float | None:
+    if pure_error_df <= 0 or len(centre_values) < 2 or weight_ss is None:
         return None
     variance = float(np.var(np.asarray(centre_values, dtype=float), ddof=1))
-    return float(np.sqrt(variance * (1.0 / len(centre_values) + 1.0 / n_corners)))
+    return float(np.sqrt(variance * (1.0 / len(centre_values) + float(weight_ss))))
 
 
 def _classify(

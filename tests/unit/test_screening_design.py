@@ -513,6 +513,45 @@ def test_linear_response_has_no_curvature_when_the_centre_snaps_off_the_midpoint
     assert report["curvature_actionable"] is False
 
 
+def test_hard_to_change_treatment_list_cannot_support_a_contrast_claim():
+    params = [dict(item) for item in _coating_space()["parameters"]]
+    params[1]["hard_to_change"] = True
+    plan = screening_design(params, 12, seed=7, centre_replicates=3, reserve=1, practical_margin=1.0)
+    assert plan["status"] == "needs_blocking"
+    assert plan["manager"]["effects_estimable"] is False
+    report = contrast_report(plan, [float(index) for index in range(len(plan["run_sheet"]))])
+    assert report["estimable"] is False
+    assert report["actionable"] == []
+    assert report["supported"] == []
+    assert "cycle" in report["reason"].lower()
+
+
+def test_curvature_standard_error_uses_the_physical_centre_weights():
+    plan = screening_design(
+        [
+            {"name": "x", "type": "float", "min": 0, "max": 6, "resolution": 2, "unit": "mm"},
+            {"name": "y", "type": "float", "min": 0, "max": 4, "resolution": 1, "unit": "mm"},
+        ],
+        8,
+        seed=7,
+        centre_replicates=3,
+        reserve=0,
+        practical_margin=1.0,
+    )
+    centre_values = [-1.0, 0.0, 1.0]
+    cursor = 0
+    outcomes = []
+    for row in plan["run_sheet"]:
+        if row["role"] == "centre":
+            outcomes.append(centre_values[cursor])
+            cursor += 1
+        else:
+            outcomes.append(0.0)
+    report = contrast_report(plan, outcomes)
+    assert report["curvature_standard_error"] == pytest.approx(0.781736, abs=1e-6)
+    assert report["curvature_standard_error"] != pytest.approx(0.763763, abs=1e-5)
+
+
 def test_design_route_screens_and_still_space_fills(monkeypatch):
     monkeypatch.setenv("SATOR_API_KEY", "test-key")
     get_settings.cache_clear()

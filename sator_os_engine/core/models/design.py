@@ -10,6 +10,7 @@ class DesignRequest(BaseModel):
 
     ``intent`` ``space_filling`` keeps the Sobol design. ``screening`` asks for a
     two-level factorial on two or three independent continuous factors.
+    ``split_plot`` books one cycle factor and one panel factor inside named blocks.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -21,9 +22,16 @@ class DesignRequest(BaseModel):
     ratio_constraints: list[dict[str, Any]] | None = None
     max_nonzero: int | None = Field(default=None, ge=1)
     min_dose: float | None = Field(default=None, ge=0)
-    intent: Literal["space_filling", "screening"] = "space_filling"
+    intent: Literal["space_filling", "screening", "split_plot"] = "space_filling"
     centre_replicates: int = Field(3, ge=0, le=16)
     reserve: int = Field(0, ge=0, le=64)
+    cycle_factor: str | None = None
+    panel_factor: str | None = None
+    block: str | None = None
+    days: int | None = Field(default=None, ge=1, le=16)
+    cycles_per_day: int = Field(2, ge=1, le=8)
+    reserve_days: int = Field(0, ge=0, le=16)
+    improvement: Literal["decrease", "increase"] | None = None
     measure: str | None = None
     outcome_unit: str | None = None
     hold_fixed: list[str] | None = None
@@ -38,9 +46,25 @@ class DesignRequest(BaseModel):
         params = self.search_space.get("parameters") if isinstance(self.search_space, dict) else None
         if not isinstance(params, list) or not params:
             raise ValueError("search_space.parameters must be a non-empty list")
-        if self.intent != "screening":
+        if self.intent == "space_filling":
             return self
-        if self.reserve > self.n:
+        if self.intent == "split_plot":
+            missing = [
+                name
+                for name, value in (
+                    ("cycle_factor", self.cycle_factor),
+                    ("panel_factor", self.panel_factor),
+                    ("block", self.block),
+                    ("days", self.days),
+                    ("improvement", self.improvement),
+                )
+                if value is None
+            ]
+            if missing:
+                raise ValueError(f"split_plot requires {', '.join(missing)}")
+            if self.reserve_days > int(self.days or 0):
+                raise ValueError("reserve_days cannot exceed days")
+        elif self.reserve > self.n:
             raise ValueError("reserve cannot exceed n")
         names = [str(param["name"]) for param in params if isinstance(param, dict) and param.get("name") is not None]
         held = list(self.hold_fixed or [])

@@ -313,7 +313,7 @@ components:
       required: [search_space]
       properties:
         search_space: { $ref: '#/components/schemas/SearchSpace' }
-        intent: { type: string, enum: [space_filling, screening], default: space_filling }
+        intent: { type: string, enum: [space_filling, screening, split_plot], default: space_filling }
         n: { type: integer, minimum: 1, maximum: 64, default: 8, description: Total physical slot budget. }
         seed: { type: [integer, 'null'] }
         sum_constraints: { type: [array, 'null'], items: { $ref: '#/components/schemas/SumConstraint' } }
@@ -322,6 +322,13 @@ components:
         min_dose: { type: [number, 'null'], minimum: 0 }
         centre_replicates: { type: integer, minimum: 0, maximum: 16, default: 3 }
         reserve: { type: integer, minimum: 0, maximum: 64, default: 0 }
+        cycle_factor: { type: [string, 'null'], description: Factor changed once per cycle. }
+        panel_factor: { type: [string, 'null'], description: Factor varied between panels within a cycle. }
+        block: { type: [string, 'null'], description: Name of the blocking unit. }
+        days: { type: [integer, 'null'], minimum: 1, maximum: 16 }
+        cycles_per_day: { type: integer, minimum: 1, maximum: 8, default: 2 }
+        reserve_days: { type: integer, minimum: 0, maximum: 16, default: 0 }
+        improvement: { enum: [decrease, increase, null] }
         measure: { type: [string, 'null'] }
         outcome_unit: { type: [string, 'null'] }
         hold_fixed: { type: [array, 'null'], items: { type: string } }
@@ -330,6 +337,18 @@ components:
         endpoint_source: { type: [string, 'null'] }
         endpoint_scope: { type: [string, 'null'] }
         practical_margin: { type: [number, 'null'], minimum: 0 }
+      allOf:
+        - if:
+            required: [intent]
+            properties: { intent: { const: split_plot } }
+          then:
+            required: [cycle_factor, panel_factor, block, days, improvement]
+            properties:
+              cycle_factor: { type: string }
+              panel_factor: { type: string }
+              block: { type: string }
+              days: { type: integer }
+              improvement: { type: string }
     DesignResult:
       anyOf:
         - type: object
@@ -341,11 +360,12 @@ components:
         - type: object
           required: [intent, status, run_sheet, manager]
           properties:
-            intent: { enum: [screening] }
+            intent: { enum: [screening, split_plot] }
             status: { type: string, description: Check this field before booking any listed runs. }
             run_sheet: { type: array, items: { type: object } }
             manager: { type: object, description: Budget and design diagnostics. }
             reserved_slots: { type: array, items: { type: object } }
+            reserved_sheet: { type: array, items: { type: object } }
             blocked_runs: { type: array, items: { type: object } }
     Candidate:
       type: object

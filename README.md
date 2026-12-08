@@ -36,6 +36,11 @@ or three independent continuous factors with a two-level factorial. The
 [coating-panel example](examples/screening_coating_panels.py) shows a run
 sheet with centre replicates and slots reserved for follow-up.
 
+When panels share an oven, use the split-plot design to vary temperature by
+oven cycle and compare panel settings within each cycle. The example shows
+the booked runs, their order, and a reserved day for follow-up.
+[Shared-oven study](examples/split_plot_shared_oven.py)
+
 **Once you have measurements**, send the observed settings and outcomes, search
 space and objectives to `POST /v1/optimize`. SATOR fits surrogate models and
 proposes the next candidates. The diagram’s dashed **evaluate** step is where

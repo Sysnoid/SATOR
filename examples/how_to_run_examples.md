@@ -63,6 +63,23 @@ python .\examples\screening_coating_panels.py
 
 It prints an unfilled twelve-panel coating run sheet, the manager's budget summary, a synthetic filled sheet, and a comparison with the Sobol design. The request those panels correspond to is `POST /v1/design` with `intent` set to `screening`.
 
+## 5.1 Shared oven
+
+From the repository root, run the simulated panel study:
+
+```powershell
+python .\examples\split_plot_shared_oven.py
+```
+
+The example books eight oven cycles and sixteen panels, fills a synthetic sheet,
+and prints a decision in minutes. The equivalent request uses `POST /v1/design`
+with `intent` set to `split_plot`.
+
+To check the between-block calculation against a local export of `nlme::Oats`,
+run `python examples/split_plot_oats_check.py path/to/oats.csv`. The CSV needs
+the original `Block`, `Variety`, `nitro`, and `yield` columns. Both examples run
+without a server.
+
 ## 6. Cascaded tanks
 
 The replay does not need the server. From the repository root:

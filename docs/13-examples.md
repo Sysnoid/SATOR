@@ -468,6 +468,8 @@ synthetic response functions to see the size of the prediction errors.
 
 [`examples/screening_coating_panels.py`](../examples/screening_coating_panels.py) plans the first twelve coating panels when the lab has no observations yet. Run it from the repository root with `python examples/screening_coating_panels.py`. It does not call the server. The same plan is `POST /v1/design` with `intent` set to `screening`, described in [§5.6](05-api-reference.md).
 
+The [shared-oven example](../examples/split_plot_shared_oven.py) plans oven cycles when panels share a temperature. The [Oats example](../examples/split_plot_oats_check.py) applies the between-block calculation to a CSV you supply locally. Run `python examples/split_plot_oats_check.py path/to/oats.csv` with the columns `Block`, `Variety`, `nitro`, and `yield`.
+
 ## 13.14 Cascaded tanks
 
 [`examples/process_cascaded_tanks`](../examples/process_cascaded_tanks/README.md) free-runs the lower-tank sensor on the authors' withheld pump input. From the repository root, `python -m examples.process_cascaded_tanks.replay` downloads the published archive when the local checksum does not match, fits on the estimation record, and writes the replay plot and error table under `artifacts/`. The schedule, robustness, and limit-sensitivity commands are simulated and are described in that readme. The schedule command also needs the server.
@@ -485,8 +487,6 @@ Five examples under `examples/materials_*` score a held-out material decision wi
 | Concrete strength | `python examples/materials_strength/run.py` | 28-day strength as a day-7 forecast, and again as a retrospective reconstruction |
 
 Each script's docstring names the source dataset and the holdout rule.
-
-## 13.16 Related chapters
 
 The installed Python package can also forecast from your own records. For
 strength, pass completed `Mix` records to `save_strength_fit` and supply the
@@ -509,6 +509,8 @@ The score is the saved prediction minus the later measurement, in MPa.
 For cement heat, use `save_cement_fit` and `predict_heat` with a calorimetry
 trace through hour 8. Read the forecast's `uncertainty_status` alongside its
 value when deciding how much confidence to place in a prediction.
+
+## 13.16 Related chapters
 
 - [§5 API reference](05-api-reference.md) — the JSON payload shapes
   the demos submit.
