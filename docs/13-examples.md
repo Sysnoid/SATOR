@@ -488,6 +488,28 @@ Each script's docstring names the source dataset and the holdout rule.
 
 ## 13.16 Related chapters
 
+The installed Python package can also forecast from your own records. For
+strength, pass completed `Mix` records to `save_strength_fit` and supply the
+new mix's ingredient quantities and breaks available by day 7. The saved fit
+includes the training rows, so choose a private local path.
+
+```python
+from sator_os_engine.materials import attach_observation, predict_strength, save_strength_fit
+
+def forecast_day_28(fit_path, training_mixes, ingredients, day7_mpa):
+    fit = save_strength_fit(fit_path, training_mixes, "lab measurements")
+    query = {"ingredients": ingredients, "breaks": [{"age": 7, "values": [day7_mpa]}]}
+    return predict_strength(fit, query, unit="MPa")
+
+def score_day_28(forecast, measured_mpa):
+    return attach_observation(forecast, measured_mpa, "MPa").score
+```
+
+The score is the saved prediction minus the later measurement, in MPa.
+For cement heat, use `save_cement_fit` and `predict_heat` with a calorimetry
+trace through hour 8. Read the forecast's `uncertainty_status` alongside its
+value when deciding how much confidence to place in a prediction.
+
 - [§5 API reference](05-api-reference.md) — the JSON payload shapes
   the demos submit.
 - [§6 Objectives & constraints](06-objectives-and-constraints.md) —

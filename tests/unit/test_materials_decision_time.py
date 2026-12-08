@@ -18,7 +18,9 @@ def _load(folder: str):
         sys.modules.pop(name, None)
     try:
         predict = importlib.import_module("predict")
-        return predict, sys.modules.get("curves"), sys.modules.get("records")
+        curves = importlib.import_module("curves") if (Path(directory) / "curves.py").exists() else None
+        records = importlib.import_module("records") if (Path(directory) / "records.py").exists() else None
+        return predict, curves, records
     finally:
         sys.path.pop(0)
         for name in ("curves", "predict", "records"):
