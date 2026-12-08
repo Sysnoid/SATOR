@@ -4,7 +4,7 @@
 
 Create and activate the environment in the [installation guide](../docs/03-installation.md).
 Install the contributor dependencies with `python -m pip install -e ".[dev]"`.
-Install `matplotlib` for the plotting examples used by the full suite.
+This includes Matplotlib for the examples exercised by the tests.
 
 ## Run the default suite
 - No server required. Unit and integration tests in this repo use an in-process TestClient.
