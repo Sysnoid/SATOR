@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Mixture proposals using ILR coordinates now restore each group's requested total before projecting the ingredients onto their physical bounds.
 - The OpenAPI description covers experimental design, dataset validation, and explanation. The getting-started guides show a complete first screening request and how to retrieve a finished job.
 - **Schedule decision:** `python -m examples.process_cascaded_tanks.decide` ranks a saved simulated pump campaign by the sensor ceiling, then tracking RMSE, then mean voltage inside a 0.01 V tie. The command does not call SATOR.
 - **Materials decisions:** five examples score a held-out drying stop, a xanthan flow curve, an epoxy time to 50% conversion, seven-day cement heat, and 28-day concrete strength. Commands are in `examples/how_to_run_examples.md`. Downloaded measurements and generated plots stay in the ignored `data/` and `outputs/` directories.

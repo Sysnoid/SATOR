@@ -135,7 +135,7 @@ Supported `goal` values and their extra fields are detailed in
 | `sum_constraints` | array | — | `[{"indices":[0,1],"target_sum":1.0}, ...]` |
 | `ratio_constraints` | array | — | `[{"i":0,"j":1,"min_ratio":0.5,"max_ratio":2.0}, ...]`. A declared ratio keeps the denominator at least `1e-4` unless `min_denominator` is set. |
 | `ingredient_rules` | object | — | `{"max_nonzero": 4, "min_dose": 0.02}` inside each sum group. |
-| `mixture_transform` | `none` \| `ilr` | `none` | ILR coordinates for sum groups. Not combined with PCA or categoricals. |
+| `mixture_transform` | `none` \| `ilr` | `none` | ILR coordinates for sum groups. The inverse is scaled onto the declared sum before projection. Not combined with PCA or categoricals. |
 | `return_maps` | bool | `false` | Return GP posterior maps in the response. |
 | `map_space` | `input` \| `pca` | `input` | Coordinate system for returned maps. |
 | `map_resolution` | array of integers | — | Grid resolution for each map axis, e.g. `[50]`, `[50, 50]`, or `[32, 32, 32]`. |

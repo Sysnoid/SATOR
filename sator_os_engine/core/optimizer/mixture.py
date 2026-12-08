@@ -30,6 +30,26 @@ def ilr_forward(composition: np.ndarray) -> np.ndarray:
     return z.reshape(-1) if single else z
 
 
+def restore_sum_scale(composition: np.ndarray, groups: list[dict[str, Any]]) -> np.ndarray:
+    """Put each ILR block back on its declared sum before projection.
+
+    ``ilr_inverse`` always sums to one. Euclidean projection of that point onto
+    a larger target adds the same offset to every ingredient and wipes out a
+    sparse blend. Scaling first leaves projection to repair bounds only.
+    """
+    rows = np.atleast_2d(np.asarray(composition, dtype=float)).copy()
+    single = np.asarray(composition, dtype=float).ndim == 1
+    width = rows.shape[1]
+    for group in groups:
+        indices = [int(i) for i in group.get("indices", []) if 0 <= int(i) < width]
+        if len(indices) < 2:
+            continue
+        target = float(group.get("target", group.get("target_sum", 1.0)))
+        totals = rows[:, indices].sum(axis=1, keepdims=True)
+        rows[:, indices] *= target / np.where(totals > 0.0, totals, 1.0)
+    return rows.reshape(-1) if single else rows
+
+
 def ilr_inverse(coordinates: np.ndarray) -> np.ndarray:
     """Inverse ILR. Rows sum to one."""
     z = np.asarray(coordinates, dtype=float)

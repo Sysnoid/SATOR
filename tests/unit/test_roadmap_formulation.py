@@ -5,8 +5,9 @@ from __future__ import annotations
 import numpy as np
 
 from sator_os_engine.core.models.optimize import OptimizationConfig, OptimizeRequest
-from sator_os_engine.core.optimizer.mixture import ilr_forward, ilr_inverse
+from sator_os_engine.core.optimizer.mixture import ilr_forward, ilr_inverse, restore_sum_scale
 from sator_os_engine.core.optimizer.mobo_engine import run_optimization
+from sator_os_engine.core.optimizer.project import project_to_feasible
 
 
 def test_ilr_roundtrip_on_the_simplex():
@@ -96,3 +97,60 @@ def test_categorical_uses_a_mixed_model_and_a_valid_level():
     assert res["diagnostics"]["mixed_model"] is True
     for pred in res["predictions"]:
         assert pred["candidate"]["cat"] == "A"
+
+
+def test_restore_sum_scale_keeps_a_sparse_blend_on_its_target():
+    composition = np.array([40.0, 58.0, 1.0, 0.5, 0.5])
+    groups = [{"indices": [0, 1, 2, 3, 4], "target": 100.0}]
+    bounds = [(15.0, 100.0), *[(0.0, 100.0)] * 4]
+    unit = ilr_inverse(ilr_forward(composition))
+    smeared, smeared_ok = project_to_feasible(unit, bounds, groups, None)
+    assert smeared_ok
+    assert np.linalg.norm(smeared - composition) > 30.0
+    kept, kept_ok = project_to_feasible(restore_sum_scale(unit, groups), bounds, groups, None)
+    assert kept_ok
+    assert np.allclose(kept, composition, atol=1e-4)
+    unchanged = restore_sum_scale(unit, [{"indices": [0, 1, 2, 3, 4], "target": 1.0}])
+    assert np.allclose(unchanged, unit, atol=1e-8)
+
+
+def test_ilr_physical_proposal_uses_the_declared_total():
+    """A non-unit sum must be restored before projection, or every ingredient gains the same offset."""
+    rng = np.random.default_rng(4)
+    raw = rng.dirichlet(np.ones(5), size=16)
+    raw[:, 0] = np.maximum(raw[:, 0], 0.15)
+    raw = raw / raw.sum(axis=1, keepdims=True) * 100.0
+    center = np.array([50.0, 20.0, 10.0, 10.0, 10.0])
+    y = np.sum((raw - center) ** 2, axis=1, keepdims=True)
+    names = ["p3ht", "d1", "d2", "d6", "d8"]
+    params = [{"name": names[0], "type": "float", "min": 15.0, "max": 100.0}]
+    params += [{"name": name, "type": "float", "min": 0.0, "max": 100.0} for name in names[1:]]
+    bounds = [(15.0, 100.0), *[(0.0, 100.0)] * 4]
+    groups = [{"indices": [0, 1, 2, 3, 4], "target": 100.0}]
+    req = OptimizeRequest(
+        dataset={"X": raw.tolist(), "Y": y.tolist()},
+        search_space={"parameters": params},
+        objectives={"response": {"goal": "min"}},
+        optimization_config=OptimizationConfig(
+            acquisition="qei",
+            batch_size=2,
+            seed=4,
+            sum_constraints=[{"indices": [0, 1, 2, 3, 4], "target_sum": 100.0}],
+            mixture_transform="ilr",
+            advanced={"num_restarts": 2, "raw_samples": 16, "acq_maxiter": 20},
+        ),
+    )
+    res = run_optimization(req, device="cpu")
+    assert res["diagnostics"]["mixture_transform"] == "ilr"
+    for pred in res["predictions"]:
+        unit = ilr_inverse(np.asarray(pred["encoded"], dtype=float))
+        scaled = unit * (100.0 / float(unit.sum()))
+        expected, ok = project_to_feasible(scaled, bounds, groups, None)
+        evaluated = np.array([pred["candidate"][name] for name in names], dtype=float)
+        assert ok
+        assert pred["candidate_feasible"] is True
+        np.testing.assert_allclose(evaluated, expected, atol=1e-4)
+        assert abs(float(evaluated.sum()) - 100.0) < 1e-4
+        assert evaluated[0] >= 15.0 - 1e-6
+        assert np.all(evaluated >= np.array([lo for lo, _hi in bounds]) - 1e-6)
+        assert np.all(evaluated <= np.array([hi for _lo, hi in bounds]) + 1e-6)

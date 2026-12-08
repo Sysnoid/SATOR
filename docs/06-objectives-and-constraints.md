@@ -290,7 +290,7 @@ Force a subset of variables to sum to a target:
 ```
 
 - `indices` — 0-based column positions into the input vector.
-- `target_sum` — usually `1.0` for mixtures.
+- `target_sum` — usually `1.0` for mixtures. With `mixture_transform: "ilr"`, the inverse coordinates sum to one and are multiplied back onto this total before the feasibility projection. A total of `1.0` leaves that composition unchanged. Other requests are projected as before.
 
 Multiple sum groups are allowed (one per disjoint set of indices).
 

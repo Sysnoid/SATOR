@@ -216,7 +216,7 @@ def _run_optimization_locked(
     pc_mins = pc_maxs = pc_range = None
     Z = None
     if use_ilr:
-        from .mixture import MixtureEncoder
+        from .mixture import MixtureEncoder, restore_sum_scale
         from .utils import PLAIN_DIRECTIONAL_GOALS, THRESHOLD_GOALS
 
         allowed = PLAIN_DIRECTIONAL_GOALS | THRESHOLD_GOALS
@@ -586,7 +586,8 @@ def _run_optimization_locked(
                 reconstructed["feasible"] = bool(candidate_feasible)
         elif use_ilr and encoder is not None:
             z_requested = requested.detach().cpu().numpy().reshape(-1)
-            x_vec, candidate_feasible, cand_dict = _original_recipe(encoder.inverse(z_requested).reshape(-1))
+            restored = restore_sum_scale(encoder.inverse(z_requested).reshape(-1), groups)
+            x_vec, candidate_feasible, cand_dict = _original_recipe(restored)
             z_actual = encoder.forward(x_vec).reshape(-1)
             encoded = z_requested.tolist()
             encoded_actual = z_actual.tolist()
