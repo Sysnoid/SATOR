@@ -1,23 +1,23 @@
-# Git and local
-.git
-.gitignore
-.venv
-venv
-env
-**/__pycache__
-**/*.py[cod]
-.mypy_cache
-.pytest_cache
-.ruff_cache
-htmlcov
-.coverage
-coverage.xml
-local-dev-docs
-*.log
-certs
-examples/responses
-tests/artifacts
-.vscode
-.idea
-.pre-commit-config.yaml
-agent-transcripts
+# Limit the CPU and CUDA build contexts to their COPY inputs.
+**
+!README.md
+!pyproject.toml
+!requirements.txt
+!requirements-cuda.txt
+!sator_os_engine/**/*.py
+
+# Exclude local working directories even when they contain Python scripts.
+**/private/**
+**/local-dev-docs/**
+**/data/**
+**/datasets/**
+**/benchmarks/**
+**/artifacts/**
+**/outputs/**
+**/tests/**
+**/.venv/**
+**/.venv-*/**
+**/.agents/**
+**/.codex/**
+**/.claude/**
+**/.cursor/**

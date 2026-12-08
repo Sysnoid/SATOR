@@ -14,16 +14,16 @@
             "name": "SATOR: Visualize Branin",
             "type": "python",
             "request": "launch",
-            "program": "${workspaceFolder}/examples/visualize_branin.py",
+            "program": "${workspaceFolder}/examples/plot_branin_surface3d.py",
             "console": "integratedTerminal",
             "justMyCode": true,
             "envFile": "${workspaceFolder}/.env"
         },
         {
-            "name": "SATOR: Chem PCA Demo",
+            "name": "SATOR: Tablet PCA Demo",
             "type": "python",
             "request": "launch",
-            "program": "${workspaceFolder}/examples/chem_pca_optimize_visualize.py",
+            "program": "${workspaceFolder}/examples/demo_09_pharma_tablet_pca.py",
             "console": "integratedTerminal",
             "justMyCode": true,
             "envFile": "${workspaceFolder}/.env"

@@ -6,9 +6,9 @@ slug: /api-reference
 
 # 5. API Reference
 
-SATOR exposes a small JSON/HTTP API. The machine-readable source of truth is
-[`openapi.yaml`](openapi.yaml) (OpenAPI 3.1). This page is the human-friendly
-companion.
+The [OpenAPI 3.1 specification](openapi.yaml) describes SATOR's HTTP operations,
+request fields and response shapes. A running server also exposes its registered
+routes and request models at `GET /openapi.json`.
 
 ---
 
@@ -20,9 +20,10 @@ companion.
 | **Base URL (HTTPS)** | `https://localhost:8443` |
 | **Auth header**      | `x-api-key: <SATOR_API_KEY>` |
 | **Content type**     | `application/json` |
-| **Idempotency**      | `idempotency-key: <uuid>` *(optional)* |
+| **Job submission retries** | Optional `Idempotency-Key` on optimize, explain and reconstruct. Use a distinct key for each new submission. |
 
-Every call except `/livez`, `/readyz`, and `/metrics` requires `x-api-key`.
+Every `/v1` operation requires the configured API key. Send it in `x-api-key`
+or use `Authorization: Bearer <SATOR_API_KEY>`. Health probes and metrics are public.
 
 ## 5.2 Endpoint map
 
@@ -31,16 +32,17 @@ Every call except `/livez`, `/readyz`, and `/metrics` requires `x-api-key`.
 | `GET`  | `/livez`                         | Liveness probe, always returns `{"status":"ok"}` |
 | `GET`  | `/readyz`                        | Readiness probe |
 | `GET`  | `/metrics`                       | Prometheus metrics *(if `SATOR_ENABLE_METRICS=true`)* |
-| `POST` | `/v1/design`                     | Space-filling or screening design from an empty history *(sync)* |
+| `POST` | `/v1/design`                     | Plan a first batch with a space-filling or screening design *(sync)* |
 | `POST` | `/v1/optimize`                   | Submit an optimization job *(async)* |
 | `POST` | `/v1/explain`                    | Score supplied recipes and explain them *(async)* |
 | `POST` | `/v1/validate`                   | Check a dataset for duplicates, bounds, sums, missing values, and collinear columns |
-| `POST` | `/v1/reconstruct`                | Submit a reconstruction job *(async)* |
+| `POST` | `/v1/reconstruct`                | Submit a reconstruction job, or return the result directly with `?sync=true` |
 | `GET`  | `/v1/jobs/{job_id}`              | Job status |
-| `GET`  | `/v1/jobs/{job_id}/result`       | Final job result *(once `SUCCEEDED`)* |
+| `GET`  | `/v1/jobs/{job_id}/result`       | Final job result when `COMPLETED`, otherwise the current status and error |
 
-All optimization and reconstruction endpoints are **asynchronous**: they
-return `202 Accepted` with a `job_id`, and you poll for the result.
+Optimization, explanation and asynchronous reconstruction return `202 Accepted`
+with a `job_id`. Poll that job for its result. Reusing an existing submission
+key for the same API key returns the original job ID, even across job types.
 
 ---
 
@@ -136,7 +138,7 @@ Supported `goal` values and their extra fields are detailed in
 | `mixture_transform` | `none` \| `ilr` | `none` | ILR coordinates for sum groups. Not combined with PCA or categoricals. |
 | `return_maps` | bool | `false` | Return GP posterior maps in the response. |
 | `map_space` | `input` \| `pca` | `input` | Coordinate system for returned maps. |
-| `map_resolution` | `[nx, ny, (nz)]` | — | Grid resolution for maps. |
+| `map_resolution` | array of integers | — | Grid resolution for each map axis, e.g. `[50]`, `[50, 50]`, or `[32, 32, 32]`. |
 | `gp_config` | object | — | GP hyperparameter hints, see [§8.1](08-advanced-tuning.md#81-gaussian-process). |
 | `acquisition_params` | object | — | Acquisition knobs, see [§8.2](08-advanced-tuning.md#82-acquisition). |
 | `advanced` | object | — | Escape hatch for experimental settings, see [§8](08-advanced-tuning.md). |
@@ -152,10 +154,9 @@ Supported `goal` values and their extra fields are detailed in
 | `qei`           | qLogExpectedImprovement   | Single-objective, well-behaved noise |
 | `qpi`           | qProbabilityOfImprovement | Single-objective, risk-averse |
 | `qucb`          | qUpperConfidenceBound     | Single-objective, exploration-heavy |
-| `sobol`         | Sobol grid + posterior scoring | Advanced goals (`target`, thresholds, …) |
+| `sobol`         | Sobol grid + posterior scoring | Score a space-filling grid using the fitted model |
 
-Problems with *advanced* goal types (anything other than `min`/`max`) always
-use the `sobol` grid path regardless of the `acquisition` string.
+See the [objectives and constraints guide](06-objectives-and-constraints.md) for target, range, and threshold goals.
 
 #### 5.3.7 Example request
 
@@ -182,8 +183,6 @@ use the `sobol` grid path regardless of the `acquisition` string.
     "seed": 42,
     "parameter_scaling": "standardize",
     "value_normalization": "standardize",
-    "sum_constraints":   [{ "indices": [0], "target_sum": 1.0 }],
-    "ratio_constraints": [{ "i": 0, "j": 1, "min_ratio": 0.5, "max_ratio": 2.0 }],
     "return_maps": true,
     "map_space": "input",
     "map_resolution": [60, 60]
@@ -294,7 +293,10 @@ constraints. Powered by SLSQP.
 { "job_id": "job_abc123", "status": "QUEUED" }
 ```
 
-#### 200 OK — job result
+#### 200 OK — reconstruction result
+
+The asynchronous job returns this payload from its result endpoint.
+To receive it directly, send the same body to `POST /v1/reconstruct?sync=true`.
 
 ```json
 {
@@ -326,11 +328,13 @@ supplied in the request.
 { "job_id": "job_abc123", "status": "RUNNING" }
 ```
 
-`status` is one of `QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`.
+`status` is one of `QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`, or `CANCELLED`.
 
 ### 5.5.2 `GET /v1/jobs/{job_id}/result`
 
-Returns the terminal payload. When `status=FAILED`, the body is:
+Returns the result payload once the job completes. For queued, running, failed
+or cancelled jobs, it returns the status and an `error` field that can be null.
+For example:
 
 ```json
 { "status": "FAILED", "error": "human-readable reason" }
@@ -357,7 +361,8 @@ frame = predictions_frame(result)
 
 ## 5.6 `POST /v1/design`
 
-Synchronous design before any observations exist. The same route serves both intents.
+Synchronous design before any observations exist. Choose the intent that matches
+the way experiments can be run.
 
 `intent` defaults to `space_filling`. That request is the existing Sobol plan: `search_space`, `n`, an optional `seed`, and optional `sum_constraints`, `ratio_constraints`, `max_nonzero`, and `min_dose`. The response is `candidates`, `X`, and `diagnostics`.
 
@@ -373,7 +378,7 @@ Each factor range, forbidden corner, reference formulation, hard-to-change facto
 
 ## 5.7 Error format
 
-All error responses share the shape:
+HTTP errors such as a missing job ID return a detail string:
 
 ```json
 { "detail": "message describing what went wrong" }
@@ -381,13 +386,12 @@ All error responses share the shape:
 
 | Status | Meaning |
 |---|---|
-| `400` | Request validation failed (malformed body, wrong types, contradictory options). |
 | `401` | Missing or invalid `x-api-key`. |
 | `403` | Source IP not on the whitelist or explicitly blacklisted. |
 | `404` | Unknown `job_id`. |
-| `409` | Idempotency conflict (same key, different body). |
+| `422` | The request could not be validated. `detail` is an array of errors with their locations and messages. |
 | `429` | Rate limit exceeded. |
-| `500` | Internal error. Exception text is included only when `SATOR_EXPOSE_ERROR_DETAILS=true`. |
+| `500` | An unhandled exception returns `code` and `message`. Exception text is included only when `SATOR_EXPOSE_ERROR_DETAILS=true`. |
 
 ---
 

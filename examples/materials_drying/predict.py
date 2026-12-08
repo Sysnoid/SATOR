@@ -198,9 +198,7 @@ def _passage_time(curve: Curve, moisture: float) -> float | None:
     return float(time[index - 1] + fraction * (time[index] - time[index - 1]))
 
 
-def _interpolate(
-    train: list[Curve], temperature: float, thickness: float, initial: float
-) -> tuple[_CurveCall, str]:
+def _interpolate(train: list[Curve], temperature: float, thickness: float, initial: float) -> tuple[_CurveCall, str]:
     """Linear blend of the orthogonal neighbour curves.
 
     A direction that still has a neighbour on both sides is interpolation.

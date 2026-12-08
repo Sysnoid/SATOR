@@ -1,7 +1,8 @@
 # Cascaded tanks replay
 
-Offline free-run of the lower-tank sensor on the withheld pump input.
-The simulator stays in this example until a second process needs the same interface.
+Fit a two-tank model on one pump record and predict the lower-tank sensor on a
+withheld record. The example downloads the authors' benchmark into its local
+`data/` directory and writes predictions, figures, and scores to `artifacts/`.
 
 From the repository root:
 
@@ -98,16 +99,16 @@ The operating rule is declared before the ranking. A schedule must stay within
 the 8 V ceiling. Among those that do, the lower tracking RMSE wins. Mean
 voltage breaks a tie only inside 0.01 V. A separate energy comparison uses a
 0.05 V tracking tolerance and does not change the recommendation. The request
-sent to SATOR minimizes tracking RMSE only. The recorded campaign artifact was
-produced by a three-objective ParEGO search; that artifact is ranked again by:
+sent to SATOR minimizes tracking RMSE. To rank the simulated schedules saved
+by the preceding command, run:
 
 ```powershell
 python -m examples.process_cascaded_tanks.decide
 ```
 
-That command does not call SATOR. It replays the saved rows, continues with
-Sobol at the same number of new evaluations for seeds 11, 23 and 37, and
-checks the saved pair under the robustness scenarios.
+This step reads your local simulated campaign, evaluates Sobol proposals
+under the same trial budget, and checks the chosen schedules under the
+robustness scenarios.
 
 After that comparison has written `artifacts/schedule_comparison.json`:
 

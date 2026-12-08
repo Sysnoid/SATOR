@@ -30,9 +30,7 @@ import numpy as np
 DATASET_PAGE = "https://zenodo.org/records/15212785"
 DATASET_DOI = "10.5281/zenodo.15212785"
 PAPER_DOI = "10.13168/cs.2025.0048"
-DOWNLOAD_URL = (
-    "https://zenodo.org/api/records/15212785/files/Isothermal%20calorimetry-cements.zip/content"
-)
+DOWNLOAD_URL = "https://zenodo.org/api/records/15212785/files/Isothermal%20calorimetry-cements.zip/content"
 # SHA-256 of the measured zip retrieved on 2026-12-03. The fit archives are excluded.
 EXPECTED_SHA256 = "a93f2ca0b6e86087c933a126ff9211c7ebce6a444fb373eb5bb6461176bbe04e"
 ARCHIVE_NAME = "isothermal-calorimetry-cements.zip"

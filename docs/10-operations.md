@@ -70,7 +70,7 @@ All three read `.env` from the working directory by default.
 | Endpoint | Purpose | Expected on success |
 |---|---|---|
 | `GET /livez` | Liveness — is the process responding? | `200 {"status":"ok"}` |
-| `GET /readyz` | Readiness — can the process accept work? | `200 {"status":"ok"}` |
+| `GET /readyz` | Readiness probe | `200 {"status":"ready"}` |
 
 Both endpoints are unauthenticated so they can be probed by load balancers
 and orchestrators without distributing the API key. They are safe to expose

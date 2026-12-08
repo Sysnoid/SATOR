@@ -5,6 +5,7 @@ __pycache__/
 
 # Environments
 .venv/
+.venv-*/
 venv/
 env/
 ENV/
@@ -23,8 +24,14 @@ dist/
 .idea/
 # VS Code project files are committed (launch/tasks)
 
-# Cursor / agent instructions (local)
+# Local agent instructions and session state
 AGENTS.md
+.agents/
+.codex/
+.claude/
+.cursor/
+agent-transcripts/
+.aws/
 
 # OS
 .DS_Store
@@ -56,39 +63,81 @@ logs/
 
 # Local TLS certs (never commit private keys)
 certs/
+*.key
+*.pem
+*.pfx
+*.p12
 
 # Local development notes (not committed)
 local-dev-docs/
 
 # Private working data (datasets, lab notes — never commit)
 private/
+/benchmarks/
+/tests/local/
 
 # Example outputs
 examples/responses/
+/examples/_render_smoke.py
 
 # Local inputs and generated run products (including public datasets)
-/data/
+data/
 datasets/
-/examples/**/data/
-/examples/**/outputs/
-/examples/**/artifacts/
-/tests/artifacts/
+outputs/
+artifacts/
+results/
+*.zip
+*.7z
+*.tar
+*.tar.gz
+*.tgz
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
 *.csv
 *.tsv
 *.xlsx
 *.xls
 *.parquet
+*.feather
+*.arrow
+*.h5
+*.hdf5
+*.mat
+*.rds
+*.rda
 *.jsonl
 *.npy
 *.npz
 *.pkl
+*.joblib
+*.safetensors
 *.pt
 *.pth
 *.ipynb
 
-# Cascaded tanks download and generated replay products
-examples/process_cascaded_tanks/data/
-examples/process_cascaded_tanks/artifacts/
+# Saved requests, responses, and figures are private by default.
+*.json
+!/.vscode/launch.json
+!/.vscode/settings.json
+!/.vscode/tasks.json
+!/examples/requests/optimize_basic.json
+!/examples/requests/optimize_sum_to_one.json
+*.png
+*.jpg
+*.jpeg
+*.webp
+!/sator_loop.png
+!/docs/assets/examples/*.png
 
 # PEP 582
 __pypackages__/

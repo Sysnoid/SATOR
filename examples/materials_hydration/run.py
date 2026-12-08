@@ -4,10 +4,8 @@ One command, from the repository root:
 
     python examples/materials_hydration/run.py
 
-The measured zip shipped beside this script is the calorimetry archive in
-https://zenodo.org/records/15212785
-The affinity and exponential fit archives in that record are not used.
-To download the measured zip again:
+The example uses a local copy of the measured calorimetry archive from
+https://zenodo.org/records/15212785. To fetch it before running:
 
     python examples/materials_hydration/run.py --fetch
 """
@@ -95,10 +93,7 @@ def _print_source(pastes: list[Paste], digest: str, chosen: str) -> None:
         f"Development main peaks inside the record: {len(observed)} of {len(peaks)}, "
         f"earliest {min(observed):.1f} h."
     )
-    print(
-        "median shape pools every training paste. "
-        "Support compares boundary heat inside the cement family."
-    )
+    print("median shape pools every training paste. Support compares boundary heat inside the cement family.")
     print(f"primary holdout: CEM I id {chosen}, the lower central CEM I identity. Hidden as a whole paste.")
 
 
@@ -219,8 +214,7 @@ def _write_table(results: list[HoldoutResult], path: Path) -> None:
 
 def _print_table(results: list[HoldoutResult], chosen: str) -> None:
     print(
-        "\nid    family             support         heat meas   median     exp        gp"
-        "       peak   med    exp    gp"
+        "\nid    family             support         heat meas   median     exp        gp       peak   med    exp    gp"
     )
     ordered = sorted(
         results,

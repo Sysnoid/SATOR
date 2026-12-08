@@ -46,9 +46,9 @@ SATOR splits goal types into three families:
 | [`within_range`](#618-within_range)           | soft | Keep `f(x) ∈ [A, B]`, preferably near `ideal`. | `range` |
 | [`explore`](#619-explore) *(alias `probe`)*   | soft | Prefer high-variance regions. | — |
 | [`improve`](#6110-improve)                    | soft | Prefer the largest expected improvement over the current best. | — |
-| [`enforce_above`](#6111-enforce)              | **hard** | GP posterior **must satisfy** `f(x) ≥ T`. | `threshold_value` |
-| [`enforce_below`](#6111-enforce)              | **hard** | GP posterior **must satisfy** `f(x) ≤ T`. | `threshold_value` |
-| [`enforce_within_range`](#6111-enforce)       | **hard** | GP posterior **must satisfy** `f(x) ∈ [A, B]`. | `range` |
+| [`enforce_above`](#6111-hard-posterior-constraints) | **hard** | GP posterior **must satisfy** `f(x) ≥ T`. | `threshold_value` |
+| [`enforce_below`](#6111-hard-posterior-constraints) | **hard** | GP posterior **must satisfy** `f(x) ≤ T`. | `threshold_value` |
+| [`enforce_within_range`](#6111-hard-posterior-constraints) | **hard** | GP posterior **must satisfy** `f(x) ∈ [A, B]`. | `range` |
 
 ### 6.1.1 `min`
 
@@ -105,7 +105,7 @@ sum is an L1-style trade-off, not CIE ΔE. For color matching prefer a single
 Minimize `f(x)` subject to `f(x) ≤ T`. The threshold is a BoTorch outcome
 constraint on qLogEI (or qLogEHVI when several objectives are active), so the
 `weight` field cannot flip which side of `T` is preferred. Use
-[`enforce_below`](#6111-enforce) when the response must also flag posterior
+[`enforce_below`](#6111-hard-posterior-constraints) when the response must also flag posterior
 violations. Without a `threshold`, the goal behaves like `min`.
 
 ```json
@@ -119,7 +119,7 @@ violations. Without a `threshold`, the goal behaves like `min`.
 
 Maximize `f(x)` subject to `f(x) ≥ T`, as an outcome constraint. `weight` does
 not change the feasible side. Without a `threshold`, the goal behaves like `max`.
-Use [`enforce_above`](#6111-enforce) to flag posterior violations on the response.
+Use [`enforce_above`](#6111-hard-posterior-constraints) to flag posterior violations on the response.
 
 ```json
 "tensile_strength": {
@@ -178,7 +178,7 @@ to learn the landscape before exploiting it.
 Prefer candidates with the **largest expected improvement** over the current
 best. A greedy, exploitation-heavy choice.
 
-### 6.1.11 `enforce_above` / `enforce_below` / `enforce_within_range`
+### 6.1.11 Hard posterior constraints
 
 **Hard.** These goal types turn a soft scoring term into a real feasibility
 constraint on the GP posterior. They should be your default whenever a

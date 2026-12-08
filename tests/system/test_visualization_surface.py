@@ -4,7 +4,7 @@ This test requires matplotlib (skipped if unavailable). It:
 - Builds a small training set for the Branin function.
 - Runs the optimizer to get a batch of predictions.
 - Renders a contour plot of the ground-truth surface with training points and
-  predicted candidates, saving the figure under tests/artifacts/.
+  predicted candidates, saving the figure in pytest's temporary directory.
 
 It asserts that an image file is written and is non-trivial in size. The goal
 is to validate the end-to-end coupling of optimization output with a simple

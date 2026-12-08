@@ -10,11 +10,11 @@ does and the expected figures, see
 ## 1. Start the server (in a separate terminal)
 
 - Windows PowerShell
-  - `./venv/Scripts/Activate.ps1`
+  - `.\.venv\Scripts\Activate.ps1`
   - `$env:SATOR_API_KEY = "dev-key"`
   - `python -m sator_os_engine.server.main`
 - Linux / macOS
-  - `source ./venv/bin/activate`
+  - `source .venv/bin/activate`
   - `export SATOR_API_KEY=dev-key`
   - `python -m sator_os_engine.server.main`
 
@@ -41,12 +41,7 @@ demos, run them from the repo root so Python can resolve
 python .\examples\demo_09_pharma_tablet_pca.py
 ```
 
-Each demo that opens matplotlib windows can be rendered headlessly
-(saving PNGs instead of popping windows) with the smoke wrapper:
-
-```powershell
-python .\examples\_render_smoke.py demo_09_pharma_tablet_pca
-```
+Use the save button in a Matplotlib figure window to keep a plot from your run.
 
 ## 4. Configuration
 
@@ -80,7 +75,7 @@ It fetches the Cascaded Tanks archive when the local file does not match the pub
 
 ## 7. Materials decisions
 
-These five examples do not need the server. Each one downloads its published measurements on `--fetch` and otherwise reads the local file under that example's `data/` directory. Plots and error tables go to `outputs/`. Both directories are gitignored.
+These five examples run locally. On the first run, each downloads any required measurements missing from its `data/` directory. Later runs reuse the local inputs. Pass `--fetch` to request a fresh download. Plots and error tables go to `outputs/`. Git ignores both directories.
 
 ```powershell
 python .\examples\materials_drying\run.py

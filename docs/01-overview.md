@@ -9,13 +9,21 @@ slug: /overview
 ## 1.1 What is SATOR?
 
 **SATOR** (*Statistical Adaptive Tuning and Optimization Runtime*) is an
-open-source optimization engine for **black-box, multi-objective problems**.
-It was originally built for chemical formulation and material composition
-work, and it generalizes to any continuous-parameter optimization task where
-each experiment is expensive and you want to choose the next ones carefully.
+open-source engine for designing experiments and optimizing **black-box,
+multi-objective problems**. It was built for chemical formulation and material
+composition work where each physical experiment costs time and material.
 
-SATOR runs as a stateless HTTP server. There is no database, no UI, no queue
-broker. You send a JSON request, you poll a job, you get results.
+An AI agent can operate SATOR through a host that makes HTTP calls or runs the
+Python client. For example, a researcher can ask which coating panels to make
+with the available oven time. The agent translates the question into factors,
+constraints and a run budget. SATOR computes the run sheet. When the lab
+returns measurements, the agent can submit the settings and outcomes and ask
+SATOR for the next candidates.
+
+The host chooses the language model and manages its credentials. The caller
+keeps the study record and sends the observations needed for each request.
+Design and validation return immediately over HTTP. Optimization returns a job
+ID that the client polls for results. [API and Python client](05-api-reference.md)
 
 ## 1.2 Capabilities
 
@@ -32,7 +40,10 @@ broker. You send a JSON request, you poll a job, you get results.
   according to the goal semantics.
 
 ### 1.2.2 Inputs and constraints
-- Free continuous parameters with bounds.
+
+- Continuous and integer parameters with bounds, and categorical parameters
+  with declared choices. The two-level factorial screen takes two or three
+  independent continuous factors. [Design inputs](05-api-reference.md#56-post-v1design)
 - **Mixture / ingredient** parameters that must sum to a target
   (e.g. sum-to-one for formulations).
 - **Ratio constraints** between any two parameters.
@@ -90,11 +101,11 @@ broker. You send a JSON request, you poll a job, you get results.
 
 1. `POST /v1/optimize` → server validates, returns `202 Accepted` with a `job_id`.
 2. Job runs asynchronously on a worker coroutine.
-3. `GET /v1/jobs/{job_id}` → status (`QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`).
-4. `GET /v1/jobs/{job_id}/result` → full result payload once `SUCCEEDED`.
+3. Poll `GET /v1/jobs/{job_id}`. The job progresses from `QUEUED` to `RUNNING` and ends as `COMPLETED`, `FAILED`, or `CANCELLED`.
+4. Retrieve the full result of a completed job at `GET /v1/jobs/{job_id}/result`.
 
-The same pattern applies to `POST /v1/reconstruct` for inverse-mapping
-PCA coordinates back to original variables.
+Reconstruction uses the same job flow by default. To receive a reconstructed
+candidate directly, call `POST /v1/reconstruct?sync=true`.
 
 ## 1.6 Where to go next
 

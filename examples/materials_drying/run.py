@@ -4,8 +4,8 @@ One command, from the repository root:
 
     python examples/materials_drying/run.py
 
-The kinetics workbook shipped beside this script is PLOS ONE s011
-(https://doi.org/10.1371/journal.pone.0341428.s011). To download it again:
+The example reads a local copy of the PLOS ONE kinetics workbook
+(https://doi.org/10.1371/journal.pone.0341428.s011). To fetch it before running:
 
     python examples/materials_drying/run.py --fetch
 
@@ -89,10 +89,7 @@ def _print_source(book: Workbook) -> None:
         "mass every 10 min. The paper ran triplicates, but Drying Kinetics "
         "has one column per temperature-thickness condition."
     )
-    print(
-        f"moisture: dry basis, {MOISTURE_UNIT}. "
-        f"Initial 4.714285714 = 0.825/0.175 (82.5% wet basis)."
-    )
+    print(f"moisture: dry basis, {MOISTURE_UNIT}. Initial 4.714285714 = 0.825/0.175 (82.5% wet basis).")
     print(
         f"frozen threshold: {WET_BASIS_STOP:.0%} wet basis = {THRESHOLD:.6f} {MOISTURE_UNIT}. "
         "Fixed from the eight curves other than 60 C / 4 mm."
@@ -307,10 +304,7 @@ def _print_summary(results: list[HoldoutResult]) -> None:
         unreached = sum(score.status == "unreached" for score in scores)
         within = sum(score.status == "within" for score in scores)
         median = float(np_median(timed))
-        print(
-            f"  {name:15} median {median:.1f} min   "
-            f"within {within}   miss {misses}   unreached {unreached}"
-        )
+        print(f"  {name:15} median {median:.1f} min   within {within}   miss {misses}   unreached {unreached}")
     print("by geometry, median minutes outside the bracket")
     for support in ("interpolation", "edge", "extrapolation"):
         group = [result for result in results if result.support == support]

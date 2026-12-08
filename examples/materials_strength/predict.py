@@ -269,9 +269,7 @@ def _forecast_curve(holdout: Mix, shape: float | None, measured: float) -> Metho
     level = _scale(ages, strengths, shape)
     bound = " at bound" if shape <= _S_BOUNDS[0] * 1.01 or shape >= _S_BOUNDS[1] / 1.01 else ""
     listed = ", ".join(str(age) for age, _ in samples)
-    note = (
-        f"day-7 forecast, s={shape:.3f}{bound}, A={level:.1f} MPa from breaks at {listed} days"
-    )
+    note = f"day-7 forecast, s={shape:.3f}{bound}, A={level:.1f} MPa from breaks at {listed} days"
     ages, curve = curve_points(level, shape)
     return MethodResult("age_curve", level, level - measured, note, ages, curve)
 

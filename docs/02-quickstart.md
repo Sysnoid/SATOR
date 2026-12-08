@@ -6,9 +6,8 @@ slug: /quickstart
 
 # 2. Quickstart
 
-This guide brings you from zero to a working optimization call in under five
-minutes. For a fuller install with GPU or Docker, see
-[§3 Installation](03-installation.md).
+Start a local server, submit an optimization request, and retrieve the proposed
+settings. For GPU and Docker instructions, see [§3 Installation](03-installation.md).
 
 ## 2.1 Prerequisites
 
@@ -20,29 +19,15 @@ minutes. For a fuller install with GPU or Docker, see
 
 From a clean checkout of the repository:
 
-```bash
-python -m venv .venv
-# Windows:
-.\.venv\Scripts\activate
-# macOS / Linux:
-# source .venv/bin/activate
-
-pip install --upgrade pip
-pip install -e ".[dev]"
-```
-
-This installs the SATOR package in editable mode together with the development
-extras (`pytest`, `ruff`, `vulture`). Plain users can drop `[dev]`.
+Create an environment with `python -m venv .venv`. Activate it in PowerShell
+with `.\.venv\Scripts\Activate.ps1`, or in bash with `source .venv/bin/activate`.
+Install SATOR with `python -m pip install -e .`.
 
 ## 2.3 Configure an API key
 
-Copy `.env.example` to `.env` and set a key of your choosing:
-
-```bash
-cp .env.example .env
-# then edit .env so it contains:
-# SATOR_API_KEY=dev-key
-```
+Copy `.env.example` to `.env` in the repository root and set `SATOR_API_KEY` to
+your own value. The curl commands below use the `SATOR_API_KEY` environment
+variable. Set it to the same value in the terminal running curl.
 
 The full environment-variable reference lives in
 [§4 Configuration](04-configuration.md).
@@ -75,12 +60,12 @@ curl http://localhost:8080/livez
 
 ## 2.5 Run your first optimization
 
-The request below proposes two new candidates for a single-objective
-minimization problem in a one-dimensional search space:
+This request uses two artificial observations to ask for two new candidates
+in a one-dimensional minimization problem.
 
 ```bash
 curl -s \
-  -H "x-api-key: dev-key" \
+  -H "x-api-key: ${SATOR_API_KEY}" \
   -H "Content-Type: application/json" \
   -d '{
     "dataset": { "X": [[0.1],[0.9]], "Y": [[0.5],[0.2]] },
@@ -91,25 +76,26 @@ curl -s \
   http://localhost:8080/v1/optimize
 ```
 
-You will get back a `job_id`. Poll for the result:
+Copy the returned `job_id` into `JOB_ID` in your shell. Poll for the result:
 
 ```bash
-curl -s -H "x-api-key: dev-key" \
-  http://localhost:8080/v1/jobs/<job_id>/result
+curl -s -H "x-api-key: ${SATOR_API_KEY}" \
+  "http://localhost:8080/v1/jobs/${JOB_ID}/result"
 ```
 
-When the job is `SUCCEEDED`, the response contains a list of **predictions**
+When the job is `COMPLETED`, the response contains a list of **predictions**
 (next candidate points) plus their expected objective values and variances.
 
 ## 2.6 Run a worked example
 
-The repository ships ten runnable demos under `examples/`. The two
-**flagship** demos each print a self-verifying, stage-by-stage audit of
-the optimizer and save real figures under `examples/responses/`:
+The tablet and emulsion examples generate their own inputs, display plots and
+save their request and result JSON in `examples/responses/`. With the server
+running and `SATOR_API_KEY` set in your shell:
 
 ```bash
-python .\examples\demo_09_pharma_tablet_pca.py
-python .\examples\demo_10_cosmetic_emulsion.py
+python -m pip install matplotlib
+python examples/demo_09_pharma_tablet_pca.py
+python examples/demo_10_cosmetic_emulsion.py
 ```
 
 - `demo_09` drives the full PCA pipeline — `ScaledPCA` encoding, GP in

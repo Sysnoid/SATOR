@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import re
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -26,20 +27,6 @@ DATASET_DOI = "10.17632/ntgfb38k69.4"
 # SHA-256 of Rheological_data.zip retrieved on 2026-12-03.
 EXPECTED_SHA256 = "c50696f0776fba1a721e6a2804480b2d2aa900e232f3e93eacbfd35403c904a4"
 
-# Folder, addition order, NaCl molarity. Order follows the archive names.
-PREPARATIONS = (
-    ("NaCl_0_XG", "salt_then_polymer", 0.0),
-    ("NaCl_0.1_XG", "salt_then_polymer", 0.1),
-    ("NaCl_0.3_XG", "salt_then_polymer", 0.3),
-    ("NaCl_0.4_XG", "salt_then_polymer", 0.4),
-    ("NaCl_0.5_XG", "salt_then_polymer", 0.5),
-    ("NaCl_0.7_XG", "salt_then_polymer", 0.7),
-    ("XG_NaCl_0.1", "polymer_then_salt", 0.1),
-    ("XG_NaCl_0.3", "polymer_then_salt", 0.3),
-    ("XG_NaCl_0.5", "polymer_then_salt", 0.5),
-    ("XG_NaCl_0.7", "polymer_then_salt", 0.7),
-    ("XG_NaCl_0.9", "polymer_then_salt", 0.9),
-)
 EXCLUDED_FOLDERS = ("NaCl_0_XG_2019", "XG_NaCl_0.05")
 PROTOCOL_LABEL = {
     "salt_then_polymer": "NaCl then xanthan",
@@ -86,7 +73,6 @@ def load_archive(path: Path) -> Archive:
             f"archive checksum {digest} does not match the recorded rheology zip {EXPECTED_SHA256}. "
             "Refetch with: python examples/materials_viscosity/run.py --fetch"
         )
-    wanted = {folder: (protocol, salt) for folder, protocol, salt in PREPARATIONS}
     curves: list[FlowCurve] = []
     excluded: list[str] = []
     with zipfile.ZipFile(io.BytesIO(data)) as package:
@@ -97,9 +83,7 @@ def load_archive(path: Path) -> Archive:
             if folder in EXCLUDED_FOLDERS:
                 excluded.append(folder)
                 continue
-            if folder not in wanted:
-                raise RuntimeError(f"unexpected flow curve folder {folder}")
-            protocol, salt = wanted[folder]
+            protocol, salt = _preparation(folder)
             shear, stress, viscosity = _read_flow(package.read(name).decode("utf-8"))
             curves.append(
                 FlowCurve(
@@ -112,13 +96,19 @@ def load_archive(path: Path) -> Archive:
                     viscosity=viscosity,
                 )
             )
-    found = {curve.folder for curve in curves}
-    missing = [folder for folder, _, _ in PREPARATIONS if folder not in found]
-    if missing:
-        raise RuntimeError(f"archive is missing preparations: {', '.join(missing)}")
-    order = {folder: index for index, (folder, _, _) in enumerate(PREPARATIONS)}
-    curves.sort(key=lambda curve: order[curve.folder])
+    if len(curves) != 11 or len({curve.folder for curve in curves}) != 11:
+        raise RuntimeError("expected eleven distinct preparations in the rheology archive")
+    curves.sort(key=lambda curve: (curve.protocol != "salt_then_polymer", curve.salt_mol_l))
     return Archive(path, digest, curves, sorted(set(excluded)))
+
+
+def _preparation(folder: str) -> tuple[str, float]:
+    molarity = r"(\d+(?:\.\d+)?)"
+    if match := re.fullmatch(rf"NaCl_{molarity}_XG", folder):
+        return "salt_then_polymer", float(match[1])
+    if match := re.fullmatch(rf"XG_NaCl_{molarity}", folder):
+        return "polymer_then_salt", float(match[1])
+    raise RuntimeError(f"unexpected flow curve folder {folder}")
 
 
 def _folder_name(name: str) -> str | None:

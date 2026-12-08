@@ -1,6 +1,6 @@
 <h1 align="center">SATOR Engine</h1>
 <p align="center">
-  Statistical Adaptive Tuning and Optimization Runtime </br>
+  Statistical Adaptive Tuning and Optimization Runtime
 </p>
 <p align="center">
   <a href="https://github.com/Sysnoid/SATOR/actions/workflows/ci.yml">
@@ -12,39 +12,40 @@
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
 </p>
 
-SATOR is an open-source, **stateless multi-objective Bayesian optimization
-server** with a simple HTTP API. It ships with sensible defaults, no database,
-no UI, and no message broker — just a single process you can run locally or
-in Docker on CPU or NVIDIA GPU.
+SATOR is an open-source engine for **experimental design and multi-objective
+Bayesian optimization**. An AI agent can use SATOR to plan a first batch of
+experiments and propose the next settings once measurements arrive.
 
-SATOR was originally built for **chemical formulations** and **material
-compositions**, but it generalizes to any continuous-parameter black-box
-optimization problem (including high-dimensional parameter sweeps with
-optional latent encoding). It supports two input classes simultaneously:
+Connect an agent through its host's HTTP tools or the SATOR Python client.
+Give it the factors the lab can change, their bounds, the experimental budget
+and the outcomes that matter. SATOR computes the design or candidates. The
+host supplies observations from the lab, simulator or backtest and keeps the
+study record between requests. The server runs locally or in Docker on CPU
+or NVIDIA GPU. [API and Python client](docs/05-api-reference.md)
 
-1. **Compositional “ingredients”** that must sum to a target (mixtures).
-2. **Free parameters** normalized independently.
-
-This makes SATOR suitable for industrial formulation work, process tuning,
-hyperparameter search, strategy or trading-parameter studies (when outcomes
-are produced by your own evaluator or backtest), or any domain where
-sample-efficient optimization matters.
+Originally built for **chemical formulations and material compositions**, SATOR
+can combine mixture ingredients that must sum to a target with independently
+bounded process settings. The same engine supports process tuning and
+hyperparameter studies where each evaluation is expensive.
 
 ## The SATOR loop
 
-Each HTTP request is **stateless**: you send a **dataset** (historical runs:
-inputs and measured outcomes), a **search space** (continuous parameters,
-bounds, sum-tos, ratios), and **objectives** (min, max, targets, ranges,
-`enforce_*`, etc.). The service fits surrogate **models**, runs
-**acquisition** to score candidate points, and returns the next **optimal
-candidates** (best points or a Pareto set). The diagram’s dashed **evaluate**
-step is *your* outer loop: run new experiments, simulations, or backtests,
-then call again with the enlarged dataset.
+**Planning your first batch?** Send your search space to `POST /v1/design`.
+With no observations yet, you can request a space-filling design or screen two
+or three independent continuous factors with a two-level factorial. The
+[coating-panel example](examples/screening_coating_panels.py) shows a run
+sheet with centre replicates and slots reserved for follow-up.
+
+**Once you have measurements**, send the observed settings and outcomes, search
+space and objectives to `POST /v1/optimize`. SATOR fits surrogate models and
+proposes the next candidates. The diagram’s dashed **evaluate** step is where
+you run the experiments, simulations or backtests. Add the results to your
+dataset and submit it again. [API reference](docs/05-api-reference.md)
 
 <p align="center">
   <img src="sator_loop.png" alt="SATOR loop: Model, Acquisition, Evaluate, and Optimal candidates" width="90%">
   <br>
-  <em>SATOR loop — stateless per request; evaluation closes the real-world cycle.</em>
+  <em>Each request uses the observations you supply. Evaluate the proposed settings before the next request.</em>
 </p>
 
 ## What you get
@@ -64,53 +65,54 @@ then call again with the enlarged dataset.
 - Production essentials: API-key auth, rate limiting, IP allow/deny lists,
   idempotency, health, and Prometheus metrics.
 
-## Quick look
-
-![Branin 3D surface — short BO run (minimize)](tests/artifacts/visual_branin_3d.png)
-
 ## Run it
 
-Easiest:
+From a checkout with a Python virtual environment active, install the package:
 
-- Press `F5` in VS Code or Cursor and pick *“SATOR: Run Server”* — a
-  `.vscode/launch.json` is shipped.
-- Or, from a shell (virtualenv active):
-
-  ```bash
-  sator-server
-  ```
-
-Configure a single API key in `.env`:
-
-```dotenv
-SATOR_API_KEY=dev-key
+```shell
+python -m pip install -e .
 ```
 
-Health probes on `http://localhost:8080`: `/livez`, `/readyz`.
+Set `SATOR_API_KEY` in the environment or in a local `.env` file, then run
+`sator-server` from the same directory. The default service address is
+`http://localhost:8080`. Use `GET /readyz` to check readiness and
+`GET /openapi.json` to discover the running server's operations.
 
 Full installation options (CPU, GPU, Docker) are covered in
 [§3 Installation](docs/03-installation.md).
 
-## Try an optimization
+## Plan a first experiment
 
-```bash
-curl -s \
-  -H "x-api-key: dev-key" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "dataset": { "X": [[0.1],[0.9]], "Y": [[0.5],[0.2]] },
-    "search_space": { "parameters": [ { "name": "x1", "type": "float", "min": 0, "max": 1 } ] },
-    "objectives": { "o1": { "goal": "min" } },
-    "optimization_config": { "acquisition": "qei", "batch_size": 2, "max_evaluations": 10 }
-  }' \
-  http://localhost:8080/v1/optimize
+Suppose a lab has seven panel slots and wants to screen coating thickness and
+oven temperature. In a second terminal, set `SATOR_API_KEY` to the server's
+key for the Python client. An agent can send the same request over HTTP.
+
+```python
+import os
+from sator_os_engine.client import SatorClient
+
+with SatorClient("http://localhost:8080", os.environ["SATOR_API_KEY"]) as sator:
+    sheet = sator.design({
+        "intent": "screening",
+        "search_space": {"parameters": [
+            {"name": "thickness", "type": "float", "min": 40, "max": 120, "unit": "µm"},
+            {"name": "temperature", "type": "float", "min": 40, "max": 80, "unit": "°C"},
+        ]},
+        "n": 7, "centre_replicates": 2, "reserve": 1,
+        "measure": "time to touch-dry", "outcome_unit": "min",
+    })
+
+print(sheet["status"], len(sheet["run_sheet"]), sheet["manager"]["reserved"])
 ```
 
-Then poll `/v1/jobs/<job_id>/result` for the result.
+The example prints `ready 6 1`. The plan has four corner runs, two centre panels, and one slot
+held for follow-up. For a simulation that fills the sheet and estimates the
+effects, run `python examples/screening_coating_panels.py`. For an optimization
+request using observations, see the [quickstart](docs/02-quickstart.md).
 
 ## Documentation
 
-The full, numbered documentation lives in [`docs/`](docs/README.md):
+The [documentation index](docs/README.md) includes reading paths by task.
 
 | § | Topic |
 |---|---|
@@ -142,5 +144,4 @@ credited in the git history and release notes.
 
 ## License
 
-Apache-2.0. See [`LICENSE`](LICENSE) — full text:
-[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0.txt).
+SATOR is licensed under the [Apache License 2.0](LICENSE).

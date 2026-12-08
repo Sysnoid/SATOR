@@ -85,7 +85,7 @@ This produces two files:
 | `certs\localhost.pem`      | Certificate (chain + leaf). |
 | `certs\localhost-key.pem`  | Private key. |
 
-`.gitignore` already excludes `certs/` so your key is never committed.
+Keep the private key in `certs/`. The repository's Git rules exclude that directory from ordinary staging.
 
 ## 11.3 Enable HTTPS in the server
 

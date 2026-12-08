@@ -5,31 +5,6 @@ from __future__ import annotations
 from examples.process_cascaded_tanks.decide import sobol_schedules
 from examples.process_cascaded_tanks.decision import decide, note_schedule, select_eligible
 
-# Outcomes from the saved three-objective campaign, rounded to 10 decimals.
-# The constant pump has the lowest feasible tracking RMSE.
-RECORDED = [
-    ("fixed", 0.6561365804, 2.8, 0.0),
-    ("seed", 6.9835376008, 0.4093682606, 0.0),
-    ("seed", 3.8679134544, 6.4712100997, 2.0),
-    ("seed", 3.1385890301, 2.3158712136, 2.0),
-    ("seed", 4.0830030200, 2.3435983841, 2.0),
-    ("seed", 3.0587723894, 4.1231483764, 2.0),
-    ("seed", 3.1044575020, 3.2344281761, 2.0),
-    ("seed", 3.6516152219, 4.2716019902, 2.0),
-    ("sator", 2.7366421645, 2.9665713226, 2.0),
-    ("sator", 5.7568582969, 1.6213662175, 2.0),
-    ("sator", 2.6801607482, 3.2584927212, 2.0),
-    ("sator", 5.8330821005, 1.0064096666, 0.0),
-    ("sator", 3.1245369396, 3.6535279099, 2.0),
-    ("sator", 4.1342538876, 2.4210982727, 2.0),
-    ("sator", 2.3473323657, 3.4677796302, 2.0),
-    ("sator", 6.1015659671, 1.1702477350, 0.0),
-    ("sator", 2.5965492290, 3.1932886572, 2.0),
-    ("sator", 6.2080242965, 0.8069988276, 0.0),
-    ("sator", 2.2956381298, 3.8069734418, 2.0),
-    ("sator", 5.9259769917, 0.9537603235, 0.0),
-]
-
 
 def _row(source: str, tracking: float, effort: float, violation: float) -> dict:
     return {
@@ -90,13 +65,19 @@ def test_effort_breaks_only_a_tracking_tie():
     assert outside_tie["energy_comparison"]["source"] == "sator"
 
 
-def test_recorded_campaign_keeps_the_constant_pump():
-    report = decide([_row(source, tracking, effort, violation) for source, tracking, effort, violation in RECORDED])
+def test_campaign_counts_feasible_challengers_and_reports_the_best_of_them():
+    rows = [
+        _row("fixed", 0.3, 2.0, 0.0),
+        _row("seed", 0.9, 1.1, 0.0),
+        _row("sator", 0.7, 1.5, 0.0),
+        _row("sator", 0.2, 1.0, 1.0),
+    ]
+    report = decide(rows)
     assert report["recommendation"] == "keep fixed"
-    assert report["n_feasible"] == 6
-    assert report["n_feasible_new"] == 5
+    assert report["n_feasible"] == 3
+    assert report["n_feasible_new"] == 2
     assert report["best_new"]["source"] == "sator"
-    assert report["best_new"]["tracking_rmse_V"] == 5.8330821005
+    assert report["best_new"]["tracking_rmse_V"] == 0.7
 
 
 def test_a_rounded_repeat_is_a_duplicate_call():

@@ -1,20 +1,17 @@
 # How to run tests
 
 ## Prerequisites
-- Activate the project virtual environment
-  - Windows PowerShell: `.\venv\Scripts\Activate.ps1`
-  - Windows CMD: `venv\Scripts\activate.bat`
-  - bash/zsh: `source venv/bin/activate`
-- Install dependencies (first time or when `requirements*.txt` changes):
-  - `pip install -r requirements.txt`
-  - Optional CUDA build: `pip install -r requirements-cuda.txt`
-  - Install package (editable): `pip install -e .`
-  - If needed: `pip install pytest`
 
-## Run all tests
+Create and activate the environment in the [installation guide](../docs/03-installation.md).
+Install the contributor dependencies with `python -m pip install -e ".[dev]"`.
+Install `matplotlib` for the plotting examples used by the full suite.
+
+## Run the default suite
 - No server required. Unit and integration tests in this repo use an in-process TestClient.
 - Terminal:
   - `pytest -q`
+- The default run excludes tests marked `slow`. Use `pytest -q -m slow` for
+  those tests alone or `pytest -q -o addopts=""` to include them in the full run.
 - VS Code / Cursor:
   - Run Task → "SATOR: Run Tests"
 

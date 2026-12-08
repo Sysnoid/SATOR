@@ -4,9 +4,8 @@ One command, from the repository root:
 
     python examples/materials_cure/run.py
 
-The kinetic CSVs shipped beside this script are the twelve cure runs in
-https://zenodo.org/records/8113838
-To download them again:
+The example reads the twelve kinetic CSV runs from a local copy of
+https://zenodo.org/records/8113838. To fetch the inputs before running:
 
     python examples/materials_cure/run.py --fetch
 """

@@ -3,8 +3,9 @@
     "tasks": [
         {
             "label": "SATOR: Start Server",
-            "type": "shell",
-            "command": "${workspaceFolder}\\venv\\Scripts\\python.exe -m sator_os_engine.server.main",
+            "type": "process",
+            "command": "${command:python.interpreterPath}",
+            "args": ["-m", "sator_os_engine.server"],
             "options": {
                 "cwd": "${workspaceFolder}"
             },
@@ -12,8 +13,9 @@
         },
         {
             "label": "SATOR: Run Tests",
-            "type": "shell",
-            "command": "${workspaceFolder}\\venv\\Scripts\\python.exe -m pytest -q",
+            "type": "process",
+            "command": "${command:python.interpreterPath}",
+            "args": ["-m", "pytest", "-q"],
             "options": {
                 "cwd": "${workspaceFolder}"
             },

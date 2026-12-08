@@ -4,9 +4,9 @@ One command, from the repository root:
 
     python examples/materials_strength/run.py
 
-The table shipped beside this script is the UCI concrete compressive
-strength file (https://archive.ics.uci.edu/dataset/165/concrete+compressive+strength).
-To download it again:
+The example reads a local copy of the UCI concrete compressive strength table
+(https://archive.ics.uci.edu/dataset/165/concrete+compressive+strength).
+To fetch the input before running:
 
     python examples/materials_strength/run.py --fetch
 """
@@ -313,9 +313,7 @@ def _print_method_stats(results: list[HoldoutResult], name: str) -> None:
         print(f"    {name:15} n/a")
         return
     absolute = [abs(value) for value in signed]
-    print(
-        f"    {name:15} abs {_median(absolute):5.2f}  bias {_median(signed):+5.2f}  scored {len(signed)}"
-    )
+    print(f"    {name:15} abs {_median(absolute):5.2f}  bias {_median(signed):+5.2f}  scored {len(signed)}")
 
 
 def _signed(value: float | None) -> str:

@@ -24,18 +24,9 @@ image.
 
 ## 3.1 Local CPU
 
-From the repository root:
-
-```bash
-python -m venv .venv
-# Windows:
-.\.venv\Scripts\activate
-# macOS / Linux:
-# source .venv/bin/activate
-
-pip install --upgrade pip
-pip install -e ".[dev]"
-```
+From the repository root, run `python -m venv .venv`. Activate it with
+`.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate`
+in bash, then install SATOR with `python -m pip install -e .`.
 
 Optional: to use the smaller PyTorch CPU-only wheel explicitly,
 

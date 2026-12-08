@@ -102,7 +102,7 @@ recommendation of terminating TLS at a reverse proxy.
   `QUEUED`.
 - `SATOR_JOB_TIMEOUT_SEC` — jobs exceeding this limit are cancelled and marked
   `FAILED` with a timeout error. No fallbacks are attempted.
-- `SATOR_RESULT_TTL_SEC` — terminal (`SUCCEEDED` / `FAILED`) jobs are pruned
+- `SATOR_RESULT_TTL_SEC` — terminal (`COMPLETED`, `FAILED`, or `CANCELLED`) jobs are pruned
   this many seconds after completion so results do not accumulate in memory.
 
 ## 4.6 Rate limiting

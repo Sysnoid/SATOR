@@ -4,9 +4,8 @@ One command, from the repository root:
 
     python examples/materials_viscosity/run.py
 
-The rheology archive shipped beside this script is version 4 of
-https://data.mendeley.com/datasets/ntgfb38k69/4
-To download it again:
+The example uses a local copy of the version 4 rheology archive from
+https://data.mendeley.com/datasets/ntgfb38k69/4. To fetch it before running:
 
     python examples/materials_viscosity/run.py --fetch
 
@@ -122,8 +121,7 @@ def _require_window(curves: list[FlowCurve]) -> None:
 def _print_primary(result: HoldoutResult) -> None:
     curve = result.curve
     print(
-        f"\n{protocol_label(curve.protocol)}, {curve.salt_mol_l:g} M  "
-        f"folder {curve.folder}  support {result.support}"
+        f"\n{protocol_label(curve.protocol)}, {curve.salt_mol_l:g} M  folder {curve.folder}  support {result.support}"
     )
     for method in result.methods:
         cells = []
@@ -141,8 +139,7 @@ def _print_primary(result: HoldoutResult) -> None:
             print(f"  {'':15} {method.note}")
     if result.power_spread is not None:
         print(
-            f"  power-law restarts within 1% of best loss differ by "
-            f"{result.power_spread:.4f} {VISCOSITY_UNIT} at 1/s"
+            f"  power-law restarts within 1% of best loss differ by {result.power_spread:.4f} {VISCOSITY_UNIT} at 1/s"
         )
 
 

@@ -140,9 +140,7 @@ def _interpolate(pool: list[FlowCurve], holdout: FlowCurve) -> tuple[_Call, str]
     return _Call([at(rate) for rate in SHEAR_RATES], shear[keep], viscosity[keep], kind), kind
 
 
-def _neighbours(
-    pool: list[FlowCurve], salt: float
-) -> tuple[str, FlowCurve | None, FlowCurve | None, float | None]:
+def _neighbours(pool: list[FlowCurve], salt: float) -> tuple[str, FlowCurve | None, FlowCurve | None, float | None]:
     ordered = sorted(pool, key=lambda curve: curve.salt_mol_l)
     below = [curve for curve in ordered if curve.salt_mol_l < salt]
     above = [curve for curve in ordered if curve.salt_mol_l > salt]
@@ -181,14 +179,9 @@ def _power_law(pool: list[FlowCurve], holdout: FlowCurve) -> tuple[_Call, float 
     primary = [_rate_viscosity(1.0, holdout.salt_mol_l, result.x, reference) for result in near]
     spread = None if len(primary) < 2 else float(max(primary) - min(primary))
     shear = np.geomspace(WINDOW[0], WINDOW[1], 80)
-    viscosity = np.array(
-        [_power_viscosity(float(rate), holdout.salt_mol_l, best.x, reference) for rate in shear]
-    )
+    viscosity = np.array([_power_viscosity(float(rate), holdout.salt_mol_l, best.x, reference) for rate in shear])
     a0, a1, b0, b1 = (float(value) for value in best.x)
-    note = (
-        f"ln K={a0:.3f}{a1:+.3f}(c-{reference:g}), "
-        f"n={b0:.3f}{b1:+.3f}(c-{reference:g})"
-    )
+    note = f"ln K={a0:.3f}{a1:+.3f}(c-{reference:g}), n={b0:.3f}{b1:+.3f}(c-{reference:g})"
     predicted = [_rate_viscosity(rate, holdout.salt_mol_l, best.x, reference) for rate in SHEAR_RATES]
     return _Call(predicted, shear, viscosity, note), spread
 
