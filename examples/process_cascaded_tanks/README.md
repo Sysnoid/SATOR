@@ -108,7 +108,25 @@ python -m examples.process_cascaded_tanks.decide
 
 This step reads your local simulated campaign, evaluates Sobol proposals
 under the same trial budget, and checks the chosen schedules under the
-robustness scenarios.
+robustness scenarios. To compare both search methods from identical starts,
+use the paired campaign below.
+
+A fresh pair gives SATOR and Sobol the same eight starts and twelve unique new
+evaluations. Start the server with TLS off, then:
+
+```powershell
+$env:SATOR_ENABLE_TLS = "false"
+$env:SATOR_API_KEY = "dev-key"
+$env:SATOR_HTTP_PORT = "8091"
+python -m sator_os_engine.server.main
+```
+
+```powershell
+$env:SATOR_BASE_URL = "http://localhost:8091"
+python -m examples.process_cascaded_tanks.campaigns
+```
+
+The paired runs write their results under `artifacts/fresh_campaigns/`.
 
 After that comparison has written `artifacts/schedule_comparison.json`:
 

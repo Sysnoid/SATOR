@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- The coating-line example evaluates a proposed web speed against a dry-loading band. The cascaded-tanks example can compare pump schedules from matched starting conditions and report which constraint determined the decision.
 - Mixture proposals using ILR coordinates now restore each group's requested total before projecting the ingredients onto their physical bounds.
 - The OpenAPI description covers experimental design, dataset validation, and explanation. The getting-started guides show a complete first screening request and how to retrieve a finished job.
 - The installed Python package can forecast concrete strength and cement heat from a caller's local records. The forecast keeps its original value and training identity when a later measurement is attached for scoring.

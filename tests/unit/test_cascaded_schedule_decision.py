@@ -56,6 +56,22 @@ def test_nominal_winner_switches_when_the_incumbent_crosses_the_limit():
     assert disturbed["source"] != nominal["source"]
 
 
+def test_a_gap_inside_the_tie_band_is_not_called_outside_it():
+    report = decide([_row("fixed", 0.400, 2.8, 0.0), _row("sator", 0.405, 3.0, 0.0)])
+    assert report["recommendation"] == "keep fixed"
+    assert "outside" not in report["reason"]
+    assert "inside the 0.01 V tie band" in report["reason"]
+    assert "lower mean voltage" in report["reason"]
+
+
+def test_an_infeasible_incumbent_is_not_given_an_effort_advantage():
+    report = decide([_row("fixed", 0.400, 2.8, 1.0), _row("sator", 0.405, 3.0, 0.0)])
+    assert report["recommendation"] == "change"
+    assert "lower mean voltage" not in report["reason"]
+    assert "ceiling" in report["reason"]
+    assert "higher" in report["reason"]
+
+
 def test_effort_breaks_only_a_tracking_tie():
     within_tie = decide([_row("fixed", 0.400, 2.8, 0.0), _row("sator", 0.405, 1.0, 0.0)])
     assert within_tie["recommendation"] == "change"

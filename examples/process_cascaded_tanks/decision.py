@@ -13,6 +13,8 @@ the best tracking RMSE and then prefers the lower mean voltage.
 
 from __future__ import annotations
 
+from examples.process_outcome import named_outcome
+
 FEASIBLE_VIOLATION_V = 1e-6
 TRACKING_TIE_V = 0.01
 ENERGY_TRACKING_TOLERANCE_V = 0.05
@@ -89,6 +91,14 @@ def decide(rows: list[dict]) -> dict:
         "n_evaluated": len(rows),
         "n_feasible": sum(is_feasible(row) for row in rows),
         "n_feasible_new": sum(is_feasible(row) for row in challengers),
+        "outcome": named_outcome(
+            "tracking_rmse",
+            float((chosen or incumbent)["tracking_rmse_V"]),
+            "V",
+            TRACKING_TIE_V,
+            "V",
+            "simulated free run of the frozen two-tank model; not a measured test input",
+        ),
     }
 
 
@@ -103,6 +113,12 @@ def _keep_reason(incumbent: dict, best_new: dict | None, rows: list[dict]) -> st
             "Mean voltage is an effort proxy."
         )
     gap = float(best_new["tracking_rmse_V"]) - float(incumbent["tracking_rmse_V"])
+    if gap <= TRACKING_TIE_V:
+        return (
+            "Keep the constant pump. The best other feasible schedule is inside the "
+            f"{TRACKING_TIE_V:.2f} V tie band and the constant pump has the lower mean voltage. "
+            "Mean voltage is an effort proxy."
+        )
     return (
         "Keep the constant pump. It has the lowest tracking RMSE among schedules inside the sensor ceiling. "
         f"The best other feasible schedule is {best_new['source']} and is {gap:.3f} V worse, "
@@ -111,6 +127,8 @@ def _keep_reason(incumbent: dict, best_new: dict | None, rows: list[dict]) -> st
 
 
 def _change_reason(incumbent: dict, chosen: dict) -> str:
+    if not is_feasible(incumbent):
+        return _ceiling_reason(incumbent, chosen)
     gap = float(incumbent["tracking_rmse_V"]) - float(chosen["tracking_rmse_V"])
     if gap > TRACKING_TIE_V:
         return (
@@ -120,6 +138,22 @@ def _change_reason(incumbent: dict, chosen: dict) -> str:
     return (
         f"Change the constant pump. Tracking is within {TRACKING_TIE_V:.2f} V and the "
         f"{chosen['source']} schedule has a lower mean voltage. Mean voltage is an effort proxy."
+    )
+
+
+def _ceiling_reason(incumbent: dict, chosen: dict) -> str:
+    """The incumbent is ineligible. Do not describe a tracking or effort win it did not earn."""
+    incumbent_effort = float(incumbent["effort_mean_V"])
+    chosen_effort = float(chosen["effort_mean_V"])
+    if chosen_effort < incumbent_effort:
+        effort = " Its mean voltage is also lower. Mean voltage is an effort proxy."
+    elif chosen_effort > incumbent_effort:
+        effort = " Its mean voltage is higher, so the ceiling decides and the effort proxy does not."
+    else:
+        effort = " Mean voltage is the same. The ceiling decides."
+    return (
+        "Change the constant pump. It crosses the sensor ceiling, and the "
+        f"{chosen['source']} schedule stays inside it." + effort
     )
 
 

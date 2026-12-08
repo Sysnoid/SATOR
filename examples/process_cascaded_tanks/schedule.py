@@ -150,7 +150,7 @@ def _evaluate(model: VolumeModel, setpoints: list[float], ts: float, state: tupl
     }
 
 
-def _payload(rows: list[dict], names: list[str], bounds: tuple[float, float]) -> dict:
+def _payload(rows: list[dict], names: list[str], bounds: tuple[float, float], seed: int = SEED) -> dict:
     return {
         "dataset": {
             "X": [row["setpoints"] for row in rows],
@@ -166,7 +166,7 @@ def _payload(rows: list[dict], names: list[str], bounds: tuple[float, float]) ->
             "acquisition": "qlogei",
             "batch_size": BATCH_SIZE,
             "max_evaluations": 40,
-            "seed": SEED,
+            "seed": seed,
             "return_maps": False,
             "mode": "throughput",
         },

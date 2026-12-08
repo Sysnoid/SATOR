@@ -512,6 +512,11 @@ value when deciding how much confidence to place in a prediction.
 
 ## 13.16 Related chapters
 
+For a manufacturing example, the [coating-line study](../examples/process_coating_line/README.md)
+compares web speeds against a dry-loading band. Run
+`python -m examples.process_coating_line.run` from the repository root.
+The loader downloads the supplementary workbook to the local example data directory.
+
 - [§5 API reference](05-api-reference.md) — the JSON payload shapes
   the demos submit.
 - [§6 Objectives & constraints](06-objectives-and-constraints.md) —
