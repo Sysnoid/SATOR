@@ -210,6 +210,11 @@ The orchestrator assembles:
   - `candidate` — mapped back to original variable names.
   - `objectives`, `variances` — GP posterior at the candidate.
   - `encoded` — PCA coordinates, when PCA was used.
+  - `off_subspace_residual` — distance from the reported recipe to its PCA
+    reconstruction, in scaled input units. When the training center lies inside
+    the search box and pulling a continuous recipe toward the fitted plane
+    crosses a factor bound, SATOR moves the recipe toward that center until
+    it reaches the boundary.
   - `reconstructed` — formulation (ingredients, parameters, combined, optional
     `by_name`), when reconstruction applied.
 - `pareto` — indices and points of non-dominated predictions.

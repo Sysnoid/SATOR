@@ -538,6 +538,7 @@ def _run_optimization_locked(
                         np.asarray(pca.scaler_mean_),
                         np.asarray(pca.scaler_scale_),
                         subspace_cap,
+                        bounds=search_bounds,
                     ).reshape(-1)
                     x_vec, candidate_feasible, cand_dict = _original_recipe(pulled)
                     residual = float(

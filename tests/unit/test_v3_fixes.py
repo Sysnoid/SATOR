@@ -62,7 +62,8 @@ def test_multiobjective_pca_returns_a_batch(acquisition: str):
     assert res["diagnostics"]["pca_search"] == "x"
 
 
-def test_pca_candidates_stay_inside_the_training_subspace():
+@pytest.mark.parametrize("force_boundary_candidate", [False, True])
+def test_pca_candidates_stay_inside_the_training_subspace(monkeypatch, force_boundary_candidate):
     rng = np.random.default_rng(1)
     latent = rng.normal(size=(28, 2))
     basis = rng.normal(size=(2, 6))
@@ -70,24 +71,34 @@ def test_pca_candidates_stay_inside_the_training_subspace():
     span = np.maximum(raw.max(axis=0) - raw.min(axis=0), 1e-6)
     x = (raw - raw.min(axis=0)) / span
     y = ((x[:, 0] - 0.4) ** 2).reshape(-1, 1)
+    batch_size = 1 if force_boundary_candidate else 3
     req = OptimizeRequest(
         dataset={"X": x.tolist(), "Y": y.tolist()},
         search_space={"parameters": [{"name": f"x{i}", "type": "float", "min": 0.0, "max": 1.0} for i in range(6)]},
         objectives={"f": {"goal": "min"}},
         optimization_config=OptimizationConfig(
             acquisition="qei",
-            batch_size=3,
+            batch_size=batch_size,
             seed=1,
             use_pca=True,
             pca_dimension=2,
             advanced=_budget(),
         ),
     )
+    if force_boundary_candidate:
+        # This box corner has valid PCA scores but its perpendicular projection
+        # crosses the lower bound of the third coordinate.
+        def corner(**kwargs):
+            return torch.tensor([[1, 0, 0, 0, 0, 1]], dtype=kwargs["tdtype"], device=kwargs["tdevice"])
+
+        monkeypatch.setattr("sator_os_engine.core.optimizer.acquisition.select_candidates_single_objective", corner)
     res = run_optimization(req, device="cpu")
     pca = ScaledPCA(n_components=2).fit(x)
     cap = float(np.max(off_subspace_residual(x, pca.components_, pca.mean_, pca.scaler_mean_, pca.scaler_scale_)))
+    assert len(res["predictions"]) == batch_size
     for pred in res["predictions"]:
         row = np.array([pred["candidate"][f"x{i}"] for i in range(6)])
+        assert np.all((row >= 0.0) & (row <= 1.0))
         residual = float(off_subspace_residual(row, pca.components_, pca.mean_, pca.scaler_mean_, pca.scaler_scale_)[0])
         assert residual <= max(cap, 1e-8) * (1.0 + 1e-3) + 1e-6
         assert pred["off_subspace_residual"] == pytest.approx(residual, rel=1e-6, abs=1e-8)

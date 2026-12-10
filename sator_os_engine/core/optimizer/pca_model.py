@@ -110,10 +110,12 @@ def pull_toward_subspace(
     scaler_mean: np.ndarray,
     scaler_scale: np.ndarray,
     cap: float,
+    bounds: list[tuple[float, float]] | None = None,
 ) -> np.ndarray:
     """Move each row toward its PCA reconstruction until the residual is within ``cap``.
 
-    The scores stay the same, so this only removes null-space drift.
+    Scores stay fixed unless a pulled row crosses a physical bound. In that case
+    shorten its distance from the PCA center until it fits inside the box.
     """
     rows = _as_rows(x)
     mean_eff = np.asarray(mean, dtype=float).reshape(-1)
@@ -122,7 +124,19 @@ def pull_toward_subspace(
     sigma = np.maximum(np.asarray(scaler_scale, dtype=float).reshape(-1), 1e-12)
     residual = np.linalg.norm((rows - restored) / sigma, axis=1)
     alpha = np.minimum(1.0, float(cap) / np.maximum(residual, 1e-12))
-    return restored + alpha[:, None] * (rows - restored)
+    pulled = restored + alpha[:, None] * (rows - restored)
+    if bounds is None:
+        return pulled
+    lower, upper = np.asarray(bounds, dtype=float).T
+    outside = np.any((pulled < lower) | (pulled > upper), axis=1)
+    if outside.any() and np.all((mean_eff >= lower) & (mean_eff <= upper)):
+        # The center lies on the plane. Moving along this segment can only
+        # decrease the residual, whereas clipping individual coordinates can increase it.
+        direction = pulled[outside] - mean_eff
+        edge = np.where(direction > 0, upper, lower)
+        fraction = np.divide(edge - mean_eff, direction, out=np.ones_like(direction), where=direction != 0)
+        pulled[outside] = mean_eff + np.min(fraction, axis=1, keepdims=True) * direction
+    return pulled
 
 
 def latent_box_inequalities(

@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- When a PCA projection crosses a continuous factor bound and the training center is inside the search box, SATOR now moves the candidate toward that center to recover a bounded recipe within the trust distance.
 - Set `dataset.fresh_setting` to `true` to exclude measured recipes from new recommendations. On small discrete grids the optimizer can suggest an unused feasible setting with its model prediction, or report that all settings have been tried.
 - Numeric resolution is measured from each factor’s minimum. Acquisition search enforces mixture totals as equalities alongside ratio limits.
 - The coating-line example evaluates a proposed web speed against a dry-loading band. The cascaded-tanks example can compare pump schedules from matched starting conditions and report which constraint determined the decision.
