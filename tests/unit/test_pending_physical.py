@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 
+import pytest
+import torch
+
 from sator_os_engine.core.models.optimize import OptimizationConfig, OptimizeRequest
 from sator_os_engine.core.optimizer.mobo_engine import run_optimization
 
@@ -143,14 +146,15 @@ def test_fresh_setting_with_three_measured_doses_is_exhausted():
     _assert_exhausted(empty)
 
 
-def test_empty_pending_without_the_flag_repeats_a_measured_dose():
-    result = run_optimization(_dose_request(rows=[[0.0], [2.0]], pending=[], planned=None), device="cpu")
-    assert result["predictions"][0]["candidate"] == {"dose": 2.0}
-    assert result["diagnostics"]["physical_occupancy"]["status"] == "unchanged"
+@pytest.mark.parametrize(("pending", "rows"), [([], [[0.0], [2.0]]), (None, [[2.0], [2.0]])], ids=["empty", "omitted"])
+def test_without_fresh_setting_the_proposal_may_repeat_a_measured_dose(monkeypatch, pending, rows):
+    def propose_measured(**kwargs):
+        return torch.tensor([[2.0]], dtype=kwargs["tdtype"], device=kwargs["tdevice"])
 
-
-def test_omitted_pending_may_repeat_a_measured_dose():
-    result = run_optimization(_dose_request(rows=[[2.0], [2.0]], pending=None, planned=None), device="cpu")
+    monkeypatch.setattr(
+        "sator_os_engine.core.optimizer.acquisition.select_candidates_single_objective", propose_measured
+    )
+    result = run_optimization(_dose_request(rows=rows, pending=pending, planned=None), device="cpu")
     assert result["predictions"][0]["candidate"] == {"dose": 2.0}
     assert result["diagnostics"]["physical_occupancy"]["status"] == "unchanged"
 

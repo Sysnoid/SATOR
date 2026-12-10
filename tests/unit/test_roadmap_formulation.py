@@ -95,8 +95,15 @@ def test_categorical_uses_a_mixed_model_and_a_valid_level():
     )
     res = run_optimization(req, device="cpu")
     assert res["diagnostics"]["mixed_model"] is True
+    assert len(res["predictions"]) == 2
     for pred in res["predictions"]:
-        assert pred["candidate"]["cat"] == "A"
+        assert pred["candidate"]["cat"] in {"A", "B", "C"}
+
+    # Compare like settings to verify the learned categorical effect. A batch
+    # acquisition may explore a different level on its second proposal.
+    scored = run_optimization(req, device="cpu", explain_rows=np.array([[0.5, 0], [0.5, 1], [0.5, 2]]))
+    a, b, c = (pred["objectives"][0] for pred in scored["predictions"])
+    assert a < b < c
 
 
 def test_restore_sum_scale_keeps_a_sparse_blend_on_its_target():
