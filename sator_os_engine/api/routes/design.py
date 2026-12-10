@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from ...core.models.design import DesignRequest
-from ...core.optimizer.design import initial_design
+from ...core.optimizer.design import SumBoundError, SumConstraintError, initial_design
 from ...core.optimizer.screening import screening_design
 from ...core.optimizer.split_plot import split_plot_design
 from ..deps import rate_limit
@@ -57,12 +57,17 @@ async def submit_design(payload: DesignRequest, api_key: str = Depends(rate_limi
             max_nonzero=payload.max_nonzero,
             min_dose=payload.min_dose,
         )
-    return initial_design(
-        params,
-        int(payload.n),
-        seed=payload.seed,
-        sum_constraints=payload.sum_constraints,
-        ratio_constraints=payload.ratio_constraints,
-        max_nonzero=payload.max_nonzero,
-        min_dose=payload.min_dose,
-    )
+    try:
+        return initial_design(
+            params,
+            int(payload.n),
+            seed=payload.seed,
+            sum_constraints=payload.sum_constraints,
+            ratio_constraints=payload.ratio_constraints,
+            max_nonzero=payload.max_nonzero,
+            min_dose=payload.min_dose,
+        )
+    except SumConstraintError as exc:
+        raise HTTPException(status_code=422, detail=exc.detail()) from exc
+    except SumBoundError as exc:
+        raise HTTPException(status_code=422, detail=exc.detail()) from exc

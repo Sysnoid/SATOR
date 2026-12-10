@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Space-filling designs report an unreachable mixture total before sampling. Invalid sum indices and numeric overflow return HTTP 422 with a readable reason.
+
 - Partitioned hypervolume scores improvement against observations that satisfy the requested outcome limits. An observation on the threshold remains eligible.
 
 - A returned recipe has to meet the declared active-ingredient count and minimum dose, and a fully listed grid uses the same rule. When both legal one-ingredient settings are already measured, the result is exhaustion and no new recipe. A search that never lists the grid stays inconclusive.

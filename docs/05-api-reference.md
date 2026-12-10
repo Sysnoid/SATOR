@@ -368,6 +368,8 @@ the way experiments can be run.
 
 `intent` defaults to `space_filling`. That request is the existing Sobol plan: `search_space`, `n`, an optional `seed`, and optional `sum_constraints`, `ratio_constraints`, `max_nonzero`, and `min_dose`. The response is `candidates`, `X`, and `diagnostics`.
 
+For a sum over numeric factors, supply integer factor indices and a finite numeric target in the same units as the factors. If the target exceeds the attainable range, the server returns HTTP 422 before sampling. The response includes the target, minimum and maximum totals, and the bound it crossed. A malformed index or an unrepresentable target also returns HTTP 422 with a reason the caller can use to correct the request.
+
 `intent: "screening"` builds a full two-level factorial for two or three independent continuous factors. `n` is the slot budget and counts every physical repeat plus every slot left open. `centre_replicates` defaults to 3. `reserve` is the number of slots held out of the plan. `measure` and `outcome_unit` are copied onto the run sheet. `hold_fixed` keeps named factors at their snapped centres so the engineer can narrow the question. `forbidden` lists physical corners that must not be run.
 
 The run sheet has one row per committed panel: run id, settings, units, run order, replicate identity, what to measure, and a blank `outcome`. Centre repeats are spread through that order. The `manager` object reports runs committed and reserved, the contrasts the corners can estimate, pure-error degrees of freedom, and the rank of the declared model. The model is the intercept, the main effects and interactions, and one centre-to-corner curvature contrast. That contrast does not say which factor is curved.
