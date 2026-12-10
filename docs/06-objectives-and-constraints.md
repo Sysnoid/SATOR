@@ -304,12 +304,13 @@ Bound the ratio `x_i / x_j` between two variables:
 ]
 ```
 
-Either `min_ratio` or `max_ratio` may be omitted if only one side is needed.
+Either `min_ratio` or `max_ratio` may be omitted if only one side is needed. A sum and a ratio together are searched as an equality plus the ratio inequalities. The acquisition sampler starts inside that segment. An empty region raises, and the optimizer does not substitute another recipe.
 
 ### 6.3.4 Enforcement details
 
-- **In input space**, sum and ratio constraints become linear inequality
-  constraints passed directly to BoTorch’s `optimize_acqf`.
+- **In input space**, a sum is an equality and a ratio stays a linear inequality.
+  Both are passed to BoTorch’s `optimize_acqf`. The stored translation still
+  writes the sum as a matched pair of inequalities; the search splits that pair.
 - **In PCA space**, the linear constraints no longer align with model indices,
   so they are applied post-hoc via a projection-to-feasibility routine
   (`enforce_sum_constraints_np`) and a `feasible_mask` filter.

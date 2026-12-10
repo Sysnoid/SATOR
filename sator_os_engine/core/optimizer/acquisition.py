@@ -305,6 +305,7 @@ def _optimize_acquisition(
     inequality: list[Any] | None,
     fixed_features: list[dict[int, float]] | None,
     optional_inequality: list[Any] | None = None,
+    equality: list[Any] | None = None,
 ) -> torch.Tensor:
     from botorch.exceptions.errors import InfeasibilityError
 
@@ -319,6 +320,7 @@ def _optimize_acquisition(
                 raw_samples=controls["raw_samples"],
                 options=controls["options"],
                 inequality_constraints=ineq,
+                equality_constraints=equality,
             )
             return cand
         cand, _ = optimize_acqf(
@@ -328,6 +330,7 @@ def _optimize_acquisition(
             num_restarts=controls["num_restarts"],
             raw_samples=controls["raw_samples"],
             inequality_constraints=ineq,
+            equality_constraints=equality,
             options=controls["options"],
             sequential=controls["sequential"],
         )
@@ -625,27 +628,74 @@ def _sobol_qmc_sampler(
     )
 
 
-def _linear_inequality_for_botorch(
+def _opposing_pair(left: tuple, right: tuple) -> bool:
+    idxs, coeffs, rhs = left
+    other_idxs, other_coeffs, other_rhs = right
+    if other_idxs != idxs or len(coeffs) != len(other_coeffs):
+        return False
+    negated = all(abs(float(a) + float(b)) < 1e-12 for a, b in zip(coeffs, other_coeffs, strict=True))
+    return negated and abs(float(rhs) + float(other_rhs)) < 1e-12
+
+
+def _sum_rows_as_equalities(
+    rows: list[tuple[list[int], list[float], float]],
+) -> tuple[list[tuple[list[int], list[float], float]], list[tuple[list[int], list[float], float]]]:
+    """A matched +/- sum pair is an equality. Ratio rows stay inequalities.
+
+    Two opposing inequalities have no interior, so the polytope sampler's
+    linear program starts at the normalized origin and rejects it.
+    """
+    equalities: list[tuple[list[int], list[float], float]] = []
+    inequalities: list[tuple[list[int], list[float], float]] = []
+    used: set[int] = set()
+    for index, row in enumerate(rows):
+        if index in used:
+            continue
+        partner = next(
+            (other for other in range(index + 1, len(rows)) if other not in used and _opposing_pair(row, rows[other])),
+            None,
+        )
+        if partner is None:
+            inequalities.append(row)
+            continue
+        used.add(index)
+        used.add(partner)
+        equalities.append(row)
+    return inequalities, equalities
+
+
+def _linear_constraints_for_botorch(
     req: Any,
     params: list[dict[str, Any]],
     use_pca_model: bool,
     d_model: int,
     tdevice: torch.device,
     tdtype: torch.dtype,
-) -> list[tuple[torch.Tensor, torch.Tensor, float]] | None:
+) -> tuple[
+    list[tuple[torch.Tensor, torch.Tensor, float]] | None, list[tuple[torch.Tensor, torch.Tensor, float]] | None
+]:
     if use_pca_model or d_model != len(params):
-        return None
+        return None, None
     ineq, _ = _build_linear_constraints(req, params)
     if not ineq:
-        return None
-    return [
-        (
-            torch.tensor(idxs, dtype=torch.long, device=tdevice),
-            torch.tensor(coeffs, dtype=tdtype, device=tdevice),
-            float(rhs),
-        )
-        for idxs, coeffs, rhs in ineq
-    ]
+        return None, None
+    inequalities, equalities = _sum_rows_as_equalities(ineq)
+
+    def _pack(
+        rows: list[tuple[list[int], list[float], float]],
+    ) -> list[tuple[torch.Tensor, torch.Tensor, float]] | None:
+        if not rows:
+            return None
+        return [
+            (
+                torch.tensor(idxs, dtype=torch.long, device=tdevice),
+                torch.tensor(coeffs, dtype=tdtype, device=tdevice),
+                float(rhs),
+            )
+            for idxs, coeffs, rhs in rows
+        ]
+
+    return _pack(inequalities), _pack(equalities)
 
 
 def _parego_scalarized_objective(
@@ -785,14 +835,14 @@ def select_candidates_single_objective(
                 acqf_model, best_f=best_f, sampler=sampler, objective=objective, constraints=cons, X_pending=pending
             )
         d_m = int(bounds_model.shape[1])
-        ineq = _linear_inequality_for_botorch(req, params, use_pca_model, d_m, tdevice, tdtype)
+        ineq, equality = _linear_constraints_for_botorch(req, params, use_pca_model, d_m, tdevice, tdtype)
         controls = _optimizer_controls(
             req, q=n, n_obj=1, name=name if not constrained else "qlogei", constrained=constrained, d=d_m
         )
         fixed = None if return_model_space or use_pca_model else _categorical_fixed_features(params, d_m)
         with optimization_lock, torch.random.fork_rng():
             torch.manual_seed(seed)
-            cand = _optimize_acquisition(acqf, bounds_model, n, controls, ineq, fixed, optional_ineq)
+            cand = _optimize_acquisition(acqf, bounds_model, n, controls, ineq, fixed, optional_ineq, equality)
         cand_np = cand.detach().cpu().numpy()
         cand_np = _swap_infeasible_candidates(cand_np, model, 1, bounds_model, seed)
         cand_np = _swap_constraint_violations(
@@ -994,7 +1044,7 @@ def select_candidates_multiobjective(
         rp = _reference_point(tY, req, signs)
         part = NondominatedPartitioning(ref_point=rp.detach().cpu(), Y=tY.detach().cpu())
         d_model = int(bounds_model.shape[1])
-        botorch_ineq = _linear_inequality_for_botorch(req, params, use_pca_model, d_model, tdevice, tdtype)
+        botorch_ineq, botorch_eq = _linear_constraints_for_botorch(req, params, use_pca_model, d_model, tdevice, tdtype)
         acqf: Any
         if name in ("qehvi", "ehvi") and not constrained and mo_objective is None:
             acqf = qExpectedHypervolumeImprovement(model=acqf_model, ref_point=rp.tolist(), partitioning=part)
@@ -1044,7 +1094,9 @@ def select_candidates_multiobjective(
         fixed = None if return_model_space or use_pca_model else _categorical_fixed_features(params, d_model)
         with optimization_lock, torch.random.fork_rng():
             torch.manual_seed(seed)
-            cand = _optimize_acquisition(acqf, bounds_model, n, controls, botorch_ineq, fixed, optional_ineq)
+            cand = _optimize_acquisition(
+                acqf, bounds_model, n, controls, botorch_ineq, fixed, optional_ineq, botorch_eq
+            )
         cand_np = cand.detach().cpu().numpy()
         cand_np = _swap_infeasible_candidates(cand_np, model, len(goal_names), bounds_model, seed)
         cand_np = _swap_constraint_violations(cand_np, model, cfgs, signs, bounds_model, seed)

@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Set `dataset.fresh_setting` to `true` to exclude measured recipes from new recommendations. On small discrete grids the optimizer can suggest an unused feasible setting with its model prediction, or report that all settings have been tried.
+- Numeric resolution is measured from each factor’s minimum. Acquisition search enforces mixture totals as equalities alongside ratio limits.
 - The coating-line example evaluates a proposed web speed against a dry-loading band. The cascaded-tanks example can compare pump schedules from matched starting conditions and report which constraint determined the decision.
 - Mixture proposals using ILR coordinates now restore each group's requested total before projecting the ingredients onto their physical bounds.
 - The OpenAPI description covers experimental design, dataset validation, and explanation. The getting-started guides show a complete first screening request and how to retrieve a finished job.

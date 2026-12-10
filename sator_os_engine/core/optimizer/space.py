@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import ROUND_FLOOR, Decimal
 from typing import Any
 
 import numpy as np
@@ -39,8 +40,49 @@ def encode_dataset(rows: list[Any], params: list[dict[str, Any]]) -> np.ndarray:
     return np.asarray(encoded, dtype=float)
 
 
+def _resolution_frame(param: dict[str, Any]) -> tuple[Decimal, Decimal, int] | None:
+    """Origin, step and last index, measured from the factor minimum.
+
+    The last tick is the greatest ``minimum + index * resolution`` that does
+    not pass the maximum. An upper bound between ticks is not itself a level.
+    """
+    step = param.get("resolution")
+    if str(param.get("type", "float")) != "float" or step in (None, 0, 0.0):
+        return None
+    step_d = Decimal(str(step))
+    if step_d <= 0:
+        return None
+    origin = Decimal(str(param["min"]))
+    limit = Decimal(str(param["max"]))
+    if limit < origin:
+        return None
+    k_max = int(((limit - origin) / step_d).to_integral_value(rounding=ROUND_FLOOR))
+    while k_max >= 0 and origin + k_max * step_d > limit:
+        k_max -= 1
+    if k_max < 0:
+        return None
+    return origin, step_d, k_max
+
+
+def resolution_tick_count(param: dict[str, Any]) -> int | None:
+    """How many minimum-anchored ticks this factor has, without building them."""
+    frame = _resolution_frame(param)
+    if frame is None:
+        return None
+    return frame[2] + 1
+
+
+def resolution_ticks(param: dict[str, Any]) -> list[float] | None:
+    """Declared ticks ``minimum + index * resolution``, or none without a step."""
+    frame = _resolution_frame(param)
+    if frame is None:
+        return None
+    origin, step_d, k_max = frame
+    return [float(origin + index * step_d) for index in range(k_max + 1)]
+
+
 def snap_numeric(x: np.ndarray, params: list[dict[str, Any]]) -> np.ndarray:
-    """Round ints, snap categoricals to a level, and clip floats to bounds."""
+    """Round ints, snap categoricals to a level, and snap floats to the declared ticks."""
     y = np.asarray(x, dtype=float).reshape(-1).copy()
     for j, param in enumerate(params):
         ptype = param.get("type", "float")
@@ -51,11 +93,14 @@ def snap_numeric(x: np.ndarray, params: list[dict[str, Any]]) -> np.ndarray:
             n = max(len(_choices(param)), 1)
             y[j] = float(min(max(int(np.rint(y[j])), 0), n - 1))
         else:
-            y[j] = float(np.clip(y[j], float(param["min"]), float(param["max"])))
-            step = param.get("resolution")
-            if step is not None and float(step) > 0:
-                step_f = float(step)
-                y[j] = float(np.clip(round(y[j] / step_f) * step_f, float(param["min"]), float(param["max"])))
+            frame = _resolution_frame(param)
+            if frame is None:
+                y[j] = float(np.clip(y[j], float(param["min"]), float(param["max"])))
+                continue
+            origin, step_d, k_max = frame
+            index = int(round((float(y[j]) - float(origin)) / float(step_d)))
+            index = min(max(index, 0), k_max)
+            y[j] = float(origin + index * step_d)
     return y
 
 

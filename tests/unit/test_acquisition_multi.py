@@ -1,7 +1,7 @@
 """Unit tests for multi-objective acquisition paths.
 
 Validates:
-- qEHVI path is used for standard goals only (min/max) and passes inequality
+- qEHVI path is used for standard goals only (min/max) and passes linear
   constraints when optimizing in input space, but suppresses them when using
   a PCA-modeled space (dimension mismatch or use_pca_model=True).
 - Advanced goals trigger the sampling+scoring path and do not call optimize_acqf.
@@ -44,7 +44,7 @@ def test_qehvi_input_space_constraints_passed(monkeypatch: pytest.MonkeyPatch):
     b_in = bounds_input(params, tdtype, tdevice)
     # qEHVI path → goals are only min/max
     goals = ["min", "max"]
-    # Add a sum-to-target constraint to ensure inequality_constraints are built
+    # A sum-to-target constraint must reach the sampler as an equality.
     req = SimpleNamespace(
         objectives={"o1": {"goal": "min"}, "o2": {"goal": "max"}},
         optimization_config=SimpleNamespace(
@@ -58,6 +58,7 @@ def test_qehvi_input_space_constraints_passed(monkeypatch: pytest.MonkeyPatch):
         acqf, bounds, q, num_restarts, raw_samples, inequality_constraints=None, options=None, **kwargs
     ):
         captured["inequality_constraints"] = inequality_constraints
+        captured["equality_constraints"] = kwargs["equality_constraints"]
         # Return a fixed candidate with correct shape (q, d)
         d_model = bounds.shape[1]
         return torch.full((q, d_model), 0.5, dtype=tdtype), None
@@ -84,9 +85,12 @@ def test_qehvi_input_space_constraints_passed(monkeypatch: pytest.MonkeyPatch):
         train_X=tX,
     )
     assert out.shape == (3, 2)
-    assert captured.get("inequality_constraints") is not None
-    # Expect two inequalities from sum constraint (+target and -target)
-    assert len(captured["inequality_constraints"]) == 2
+    assert captured["inequality_constraints"] is None
+    (equality,) = captured["equality_constraints"]
+    indices, coefficients, target = equality
+    assert indices.tolist() == [0, 1]
+    assert coefficients.tolist() == [1.0, 1.0]
+    assert target == 1.0
 
 
 def test_qehvi_pca_constraints_suppressed(monkeypatch: pytest.MonkeyPatch):

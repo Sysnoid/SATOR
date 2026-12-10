@@ -67,7 +67,9 @@ Submit an optimization request.
 |---|---|---|
 | `X` | `number[][]` | Prior input points, one row per observation. Categorical columns may be choice labels. |
 | `Y` | `number[][]` | Prior objective values. Column order must match `objectives`. Non-finite entries are dropped per objective. |
-| `pending_X` | `number[][]` | Recipes already running but not yet measured. Also accepted as `X_pending`. |
+| `pending_X` | `number[][]` | Recipes already running but not yet measured. Also accepted as `X_pending`. They condition the acquisition, and a snapped recommendation that lands on one of them is not returned as a new setting. |
+| `planned_X` | `number[][]` | Occupied recipes the study asked to run again. A row that breaks a bound, sum, or ratio is omitted. `n_replicates` and `repeat_best` do not name this replicate. |
+| `fresh_setting` | `boolean` | Set to `true` to request an untried recipe even when there are no pending runs. A fully enumerated grid with no remaining recipes reports `exhausted`. |
 | `Yvar` | `number[][]` | Known outcome variance, same shape as `Y`. Selects a fixed-noise GP. |
 | `failed` | `bool[]` | One flag per row. Failures train a feasibility model and down-weight infeasible proposals. |
 

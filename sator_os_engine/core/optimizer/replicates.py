@@ -60,7 +60,7 @@ def expand_replicates(predictions: list[dict[str, Any]], n_replicates: int) -> l
         return predictions
     expanded: list[dict[str, Any]] = []
     for pred in predictions:
-        count = 1 if pred.get("control") else copies
+        count = 1 if pred.get("control") or pred.get("planned_replicate") else copies
         for replicate in range(1, count + 1):
             item = copy.deepcopy(pred)
             item["replicate"] = replicate

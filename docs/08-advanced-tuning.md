@@ -108,7 +108,13 @@ linear inequalities (in input space) and by post-selection projection
 |---|---|
 | `ref_point` | Explicit hypervolume reference point in original `Y` units, read from `acquisition_params` or `advanced`. The default is `min(Y) - 0.1 * (max(Y) - min(Y))` in the signed training frame, so rescaling an objective does not move the reference. |
 | `num_restarts`, `raw_samples`, `acq_maxiter`, `sequential` | Read from `acquisition_params` or `advanced`. EHVI with `q > 1` or more than two objectives is sequential even when `sequential` is omitted. |
-| `pending_X` | Pass in-flight recipes on `dataset.pending_X` (or `dataset.X_pending`). They are passed to the acquisition as `X_pending` and treated as already observed when dropping duplicates. |
+| `pending_X` | Pass running recipes in `dataset.pending_X` or `dataset.X_pending`. They condition acquisition and are excluded from new recommendations. |
+| `fresh_setting` | Set `dataset.fresh_setting` to `true` to exclude measured recipes even when no runs are pending. With the default one-shot request, the optimizer may revisit a measured recipe. |
+| `planned_X` | List explicit replicate settings in `dataset.planned_X`. Feasible rows are returned with `planned_replicate: true`. |
+
+When snapping produces an occupied setting, the optimizer can search a grid of up to 64 combinations. For two factors constrained to a fixed total it can also search the sum line when the smaller factor has at most 64 levels. Among free points it ranks the sum of posterior means in the training objective directions. The response includes the prediction at the selected point in the original outcome units. Inspect `diagnostics.physical_occupancy` to distinguish a fully enumerated, exhausted grid from an unresolved search.
+
+Resolution ticks start at the declared minimum. An upper bound between ticks is excluded.
 
 ---
 

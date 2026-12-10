@@ -624,6 +624,85 @@ def _run_optimization_locked(
         preds.append(pred_item)
         explained_x.append(np.asarray(x_vec, dtype=float).reshape(-1))
 
+    occupancy_report: dict[str, Any] | None = None
+    if not scoring_supplied:
+        from .occupancy import select_physical_batch
+
+        def _training_score(recipe: np.ndarray) -> float:
+            vector = np.asarray(recipe, dtype=float).reshape(-1)
+            if use_ilr and encoder is not None:
+                latent = encoder.forward(vector).reshape(1, -1)
+            elif use_pca_model and pca is not None:
+                from .preprocess import input_to_z_norm as _to_z
+
+                latent = _to_z(pca, pc_mins, pc_range, vector.reshape(1, -1))
+            else:
+                latent = vector.reshape(1, -1)
+            scored = torch.tensor(np.asarray(latent, dtype=float), dtype=tdtype, device=tdevice)
+            total = 0.0
+            for index, submodel in enumerate(model.models):
+                if index >= n_obj:
+                    break
+                posterior = submodel.posterior(scored)
+                total += float(posterior.mean.detach().cpu().numpy().ravel()[0])
+            return total
+
+        fresh_rows, planned_rows, occupancy_report = select_physical_batch(
+            explained_x,
+            X_np,
+            pending_raw,
+            dataset.get("planned_X") if isinstance(dataset, dict) else None,
+            params,
+            search_bounds,
+            groups,
+            ratios,
+            num,
+            rank=_training_score,
+            fresh_setting=isinstance(dataset, dict) and dataset.get("fresh_setting") is True,
+        )
+        if occupancy_report["status"] != "unchanged" or planned_rows:
+
+            def _prediction_at(recipe: np.ndarray, *, planned: bool) -> dict[str, Any]:
+                vector = np.asarray(recipe, dtype=float).reshape(-1)
+                violations = feasibility_violations(vector, search_bounds, groups, ratios)
+                if use_ilr and encoder is not None:
+                    latent = encoder.forward(vector).reshape(1, -1)
+                elif use_pca_model and pca is not None:
+                    from .preprocess import input_to_z_norm as _to_z
+
+                    latent = _to_z(pca, pc_mins, pc_range, vector.reshape(1, -1))
+                else:
+                    latent = vector.reshape(1, -1)
+                x_model = torch.tensor(np.asarray(latent, dtype=float), dtype=tdtype, device=tdevice)
+                means: list[float] = []
+                variances: list[float] = []
+                for index, submodel in enumerate(model.models):
+                    if index >= n_obj:
+                        break
+                    post = submodel.posterior(x_model)
+                    means.append(float(post.mean.detach().cpu().numpy().ravel()[0]) * float(signs[index]))
+                    variances.append(float(post.variance.detach().cpu().numpy().ravel()[0]))
+                item = {
+                    "candidate": candidate_by_name(vector, params, snap=False),
+                    "objectives": means,
+                    "variances": variances,
+                    "candidate_feasible": not violations,
+                }
+                if planned:
+                    item["planned_replicate"] = True
+                if violations:
+                    item["violations"] = violations
+                return item
+
+            from .project import feasibility_violations
+
+            if occupancy_report["status"] != "unchanged":
+                preds = [_prediction_at(row, planned=False) for row in fresh_rows]
+                explained_x = [np.asarray(row, dtype=float).reshape(-1) for row in fresh_rows]
+            for row in planned_rows:
+                preds.append(_prediction_at(row, planned=True))
+                explained_x.append(np.asarray(row, dtype=float).reshape(-1))
+
     # Hard-constraint goal validation (enforce_above / enforce_below /
     # enforce_within_range). Runs after candidate selection so that
     # every returned prediction carries an honest feasibility flag
@@ -765,7 +844,11 @@ def _run_optimization_locked(
 
     if not scoring_supplied:
         preds = expand_replicates(preds, int(getattr(cfg, "n_replicates", 1) or 1))
-        unique = [i for i, pred in enumerate(preds) if int(pred.get("replicate", 1)) == 1]
+        unique = [
+            i
+            for i, pred in enumerate(preds)
+            if int(pred.get("replicate", 1)) == 1 and not pred.get("planned_replicate")
+        ]
         local_front = _pareto_front([preds[i]["objectives"] for i in unique], minimize_frame=-signs)
         pareto_idx = [unique[i] for i in local_front]
     pareto = {"indices": pareto_idx, "points": [preds[i]["objectives"] for i in pareto_idx]}
@@ -814,6 +897,7 @@ def _run_optimization_locked(
         "route": str(getattr(cfg, "route", "direct") or "direct").strip().lower(),
         "pca_search": "x" if pca_in_x else "none",
         "bounds_clipped": int(n_clipped),
+        "physical_occupancy": occupancy_report,
         "objective_names": obj_names,
         "sator_version": sator_version,
         "botorch_version": botorch_version,
