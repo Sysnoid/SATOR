@@ -389,6 +389,22 @@ def _threshold_constraints(cfgs: list[dict[str, Any]]) -> list[Any] | None:
     return cons or None
 
 
+def _feasible_observed(tY: torch.Tensor, constraints: list[Any] | None) -> torch.Tensor:
+    """Keep observed rows that satisfy the candidate outcome constraints.
+
+    ``tY`` is the signed training frame. Each constraint is the callable passed
+    to the acquisition: a positive value means the outcome breaks a threshold,
+    and a point that lands on the threshold stays.
+    """
+    if not constraints or tY.shape[0] == 0:
+        return tY
+    keep = torch.ones(tY.shape[0], dtype=torch.bool, device=tY.device)
+    for constraint in constraints:
+        slack = constraint(tY)
+        keep = keep & (slack.reshape(-1) <= 0)
+    return tY[keep]
+
+
 def _swap_infeasible_candidates(
     cand_np: np.ndarray,
     model: Any,
@@ -1042,12 +1058,16 @@ def select_candidates_multiobjective(
         cons = _threshold_constraints(cfgs)
         acqf_model, cons, mo_objective = _with_feasibility(model, len(goal_names), cons)
         rp = _reference_point(tY, req, signs)
-        part = NondominatedPartitioning(ref_point=rp.detach().cpu(), Y=tY.detach().cpu())
+
+        def _partition() -> NondominatedPartitioning:
+            observed = _feasible_observed(tY, cons)
+            return NondominatedPartitioning(ref_point=rp.detach().cpu(), Y=observed.detach().cpu())
+
         d_model = int(bounds_model.shape[1])
         botorch_ineq, botorch_eq = _linear_constraints_for_botorch(req, params, use_pca_model, d_model, tdevice, tdtype)
         acqf: Any
         if name in ("qehvi", "ehvi") and not constrained and mo_objective is None:
-            acqf = qExpectedHypervolumeImprovement(model=acqf_model, ref_point=rp.tolist(), partitioning=part)
+            acqf = qExpectedHypervolumeImprovement(model=acqf_model, ref_point=rp.tolist(), partitioning=_partition())
         elif name in _NOISY_MO or mo_objective is not None or (constrained and len(goal_names) >= 3 and n > 1):
             acqf = qLogNoisyExpectedHypervolumeImprovement(
                 model=acqf_model,
@@ -1063,14 +1083,14 @@ def select_candidates_multiobjective(
             acqf = qLogExpectedHypervolumeImprovement(
                 model=acqf_model,
                 ref_point=rp.tolist(),
-                partitioning=part,
+                partitioning=_partition(),
                 constraints=cons,
                 X_pending=pending,
                 objective=mo_objective,
             )
         elif name in ("qnehvi", "qlogehvi", "qlehvi", "logehvi"):
             acqf = qLogExpectedHypervolumeImprovement(
-                model=acqf_model, ref_point=rp.tolist(), partitioning=part, constraints=cons, X_pending=pending
+                model=acqf_model, ref_point=rp.tolist(), partitioning=_partition(), constraints=cons, X_pending=pending
             )
         elif name in ("parego", "qparego", "qei"):
             sampler = _sobol_qmc_sampler(qmc_n, seed, tdtype, tdevice)
@@ -1088,7 +1108,7 @@ def select_candidates_multiobjective(
             acqf = qUpperConfidenceBound(model, beta=ucb_beta, sampler=sampler, objective=mo_obj)
         else:
             acqf = qLogExpectedHypervolumeImprovement(
-                model=model, ref_point=rp.tolist(), partitioning=part, constraints=cons, X_pending=pending
+                model=model, ref_point=rp.tolist(), partitioning=_partition(), constraints=cons, X_pending=pending
             )
         controls = _optimizer_controls(req, q=n, n_obj=len(goal_names), name=name, constrained=constrained, d=d_model)
         fixed = None if return_model_space or use_pca_model else _categorical_fixed_features(params, d_model)

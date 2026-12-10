@@ -131,7 +131,14 @@ The `acquisition` field is dispatched to the corresponding BoTorch class:
 | `qucb` | `qUpperConfidenceBound` |
 
 Reference-point partitioning for hypervolume acquisitions is done by
-`NondominatedPartitioning`. The Monte-Carlo sampler is `SobolQMCNormalSampler`.
+`NondominatedPartitioning`, and only for the acquisitions that read that
+partition. Observed outcomes are kept when they satisfy the same outcome
+constraints as a new candidate, including a point that lands on the threshold.
+A row that is not finite on every objective is left out. The requested
+reference point stays in the signed training frame and is not recomputed from
+the feasible subset. Noisy hypervolume, ParEGO, probability of improvement,
+and upper confidence bound do not build a partition. The Monte-Carlo sampler
+is `SobolQMCNormalSampler`.
 
 ### 7.5.2 Single-objective path
 

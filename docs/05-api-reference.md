@@ -158,7 +158,7 @@ Supported `goal` values and their extra fields are detailed in
 | `qucb`          | qUpperConfidenceBound     | Single-objective, exploration-heavy |
 | `sobol`         | Sobol grid + posterior scoring | Score a space-filling grid using the fitted model |
 
-See the [objectives and constraints guide](06-objectives-and-constraints.md) for target, range, and threshold goals.
+See the [objectives and constraints guide](06-objectives-and-constraints.md) for target, range, and threshold goals. An `outcome_constraint` on a `min` or `max` objective also filters the historical front used by partitioned hypervolume. A job result still returns `predictions` for the new candidate; the stored observations are not rewritten.
 
 #### 5.3.7 Example request
 
