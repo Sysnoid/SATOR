@@ -427,6 +427,7 @@ def _run_optimization_locked(
     preds: list[dict[str, Any]] = []
     explained_x: list[np.ndarray] = []
     from .cardinality import apply_cardinality
+    from .project import ingredient_supports, physical_violations
 
     search_bounds = _parameter_bounds(params)
     groups = sum_groups_from_config(req, len(params))
@@ -434,27 +435,30 @@ def _run_optimization_locked(
     rules = getattr(cfg, "ingredient_rules", None) or {}
     max_nonzero = None if rules.get("max_nonzero") is None else int(rules["max_nonzero"])
     min_dose = None if rules.get("min_dose") is None else float(rules["min_dose"])
-    supports = groups
-    if (max_nonzero is not None or min_dose is not None) and not groups:
-        ingredient_idx = [
-            i
-            for i, param in enumerate(params)
-            if param.get("type", "float") == "float" and float(param.get("min", 0.0)) <= 0.0
-        ]
-        supports = [{"indices": ingredient_idx}] if ingredient_idx else []
+    supports = ingredient_supports(params, groups)
 
     def _original_recipe(raw: np.ndarray) -> tuple[np.ndarray, bool, dict[str, Any]]:
-        recipe, ok = apply_cardinality(
+        recipe, _ = apply_cardinality(
             raw,
             search_bounds,
             groups,
             ratios,
             max_nonzero=max_nonzero,
             min_dose=min_dose,
-            supports=None if supports is groups else supports,
+            supports=supports,
         )
         recipe = snap_numeric(recipe, params)
         recipe = balance_resolved_sums(recipe, params, groups)
+        ok = not physical_violations(
+            recipe,
+            search_bounds,
+            groups,
+            ratios,
+            params=params,
+            max_nonzero=max_nonzero,
+            min_dose=min_dose,
+            supports=supports,
+        )
         return recipe, ok, candidate_by_name(recipe, params, snap=False)
 
     for i in range(cand.shape[0]):
@@ -465,10 +469,17 @@ def _run_optimization_locked(
         residual = None
         violations: list[str] | None = None
         if scoring_supplied:
-            from .project import feasibility_violations
-
             x_vec = np.asarray(explain_rows[i], dtype=float).reshape(-1)
-            violations = feasibility_violations(x_vec, search_bounds, groups, ratios)
+            violations = physical_violations(
+                x_vec,
+                search_bounds,
+                groups,
+                ratios,
+                params=params,
+                max_nonzero=max_nonzero,
+                min_dose=min_dose,
+                supports=supports,
+            )
             candidate_feasible = not violations
             cand_dict = {}
             for j, param in enumerate(params):
@@ -660,12 +671,23 @@ def _run_optimization_locked(
             num,
             rank=_training_score,
             fresh_setting=isinstance(dataset, dict) and dataset.get("fresh_setting") is True,
+            max_nonzero=max_nonzero,
+            min_dose=min_dose,
         )
         if occupancy_report["status"] != "unchanged" or planned_rows:
 
             def _prediction_at(recipe: np.ndarray, *, planned: bool) -> dict[str, Any]:
                 vector = np.asarray(recipe, dtype=float).reshape(-1)
-                violations = feasibility_violations(vector, search_bounds, groups, ratios)
+                violations = physical_violations(
+                    vector,
+                    search_bounds,
+                    groups,
+                    ratios,
+                    params=params,
+                    max_nonzero=max_nonzero,
+                    min_dose=min_dose,
+                    supports=supports,
+                )
                 if use_ilr and encoder is not None:
                     latent = encoder.forward(vector).reshape(1, -1)
                 elif use_pca_model and pca is not None:
@@ -694,8 +716,6 @@ def _run_optimization_locked(
                 if violations:
                     item["violations"] = violations
                 return item
-
-            from .project import feasibility_violations
 
             if occupancy_report["status"] != "unchanged":
                 preds = [_prediction_at(row, planned=False) for row in fresh_rows]
@@ -773,12 +793,19 @@ def _run_optimization_locked(
     if scoring_supplied:
         pareto_idx = _pareto_front([p["objectives"] for p in preds], minimize_frame=-signs)
     elif bool(getattr(cfg, "repeat_best", False)) and X_np.shape[0] > 0:
-        from .project import feasibility_violations
-
         best_i = best_observed_index(Y_np, signs)
         x_best = np.asarray(X_np[best_i], dtype=float).reshape(-1)
         if np.isfinite(x_best).all():
-            violations = feasibility_violations(x_best, search_bounds, groups, ratios)
+            violations = physical_violations(
+                x_best,
+                search_bounds,
+                groups,
+                ratios,
+                params=params,
+                max_nonzero=max_nonzero,
+                min_dose=min_dose,
+                supports=supports,
+            )
             encoded = None
             residual = None
             if pca_in_x:

@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- A returned recipe has to meet the declared active-ingredient count and minimum dose, and a fully listed grid uses the same rule. When both legal one-ingredient settings are already measured, the result is exhaustion and no new recipe. A search that never lists the grid stays inconclusive.
+- Cardinality and minimum dose apply only inside the declared ingredient group. A legal process setting outside that group keeps its value. An explained row reports the same violation and is not rewritten.
 - When a PCA projection crosses a continuous factor bound and the training center is inside the search box, SATOR now moves the candidate toward that center to recover a bounded recipe within the trust distance.
 - Set `dataset.fresh_setting` to `true` to exclude measured recipes from new recommendations. On small discrete grids the optimizer can suggest an unused feasible setting with its model prediction, or report that all settings have been tried.
 - Numeric resolution is measured from each factor’s minimum. Acquisition search enforces mixture totals as equalities alongside ratio limits.

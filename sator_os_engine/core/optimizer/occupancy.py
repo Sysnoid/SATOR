@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 
-from .project import feasibility_violations
+from .project import physical_violations
 from .space import (
     _resolution_frame,
     balance_resolved_sums,
@@ -80,6 +80,9 @@ def _keep_feasible(
     bounds: list[tuple[float, float]],
     groups: list[dict[str, Any]] | None,
     ratios: list[dict[str, Any]] | None,
+    *,
+    max_nonzero: int | None = None,
+    min_dose: float | None = None,
 ) -> list[np.ndarray]:
     decimals = _identity_decimals(params)
     rows: list[np.ndarray] = []
@@ -87,7 +90,15 @@ def _keep_feasible(
     for raw in raw_rows:
         snapped = snap_numeric(np.asarray(raw, dtype=float), params)
         snapped = balance_resolved_sums(snapped, params, groups)
-        if feasibility_violations(snapped, bounds, groups, ratios):
+        if physical_violations(
+            snapped,
+            bounds,
+            groups,
+            ratios,
+            params=params,
+            max_nonzero=max_nonzero,
+            min_dose=min_dose,
+        ):
             continue
         key = physical_key(snapped, decimals=decimals)
         if key in seen:
@@ -102,6 +113,9 @@ def _sum_line(
     bounds: list[tuple[float, float]],
     groups: list[dict[str, Any]] | None,
     ratios: list[dict[str, Any]] | None,
+    *,
+    max_nonzero: int | None = None,
+    min_dose: float | None = None,
 ) -> list[np.ndarray] | None:
     """Legal ticks on one two-factor sum. A longer line is not built.
 
@@ -140,7 +154,15 @@ def _sum_line(
         raw[free] = float(left)
         raw[other] = float(right)
         raw_rows.append(raw)
-    return _keep_feasible(raw_rows, params, bounds, groups, ratios)
+    return _keep_feasible(
+        raw_rows,
+        params,
+        bounds,
+        groups,
+        ratios,
+        max_nonzero=max_nonzero,
+        min_dose=min_dose,
+    )
 
 
 def feasible_grid(
@@ -148,6 +170,9 @@ def feasible_grid(
     bounds: list[tuple[float, float]],
     groups: list[dict[str, Any]] | None,
     ratios: list[dict[str, Any]] | None,
+    *,
+    max_nonzero: int | None = None,
+    min_dose: float | None = None,
 ) -> tuple[list[np.ndarray] | None, str | None]:
     """Physical grid when the declared domain is small enough to list.
 
@@ -162,7 +187,7 @@ def feasible_grid(
             return None, None
         total *= count
         if total > _GRID_LIMIT:
-            line = _sum_line(params, bounds, groups, ratios)
+            line = _sum_line(params, bounds, groups, ratios, max_nonzero=max_nonzero, min_dose=min_dose)
             if line is None:
                 return None, None
             return line, "sum_line"
@@ -173,7 +198,18 @@ def feasible_grid(
             return None, None
         columns.append(levels)
     raw_rows = [np.asarray(raw, dtype=float) for raw in product(*columns)]
-    return _keep_feasible(raw_rows, params, bounds, groups, ratios), "cartesian"
+    return (
+        _keep_feasible(
+            raw_rows,
+            params,
+            bounds,
+            groups,
+            ratios,
+            max_nonzero=max_nonzero,
+            min_dose=min_dose,
+        ),
+        "cartesian",
+    )
 
 
 def _snap_rows(raw: Any, params: list[dict[str, Any]]) -> list[np.ndarray]:
@@ -203,6 +239,8 @@ def select_physical_batch(
     rank: Callable[[np.ndarray], float] | None = None,
     *,
     fresh_setting: bool = False,
+    max_nonzero: int | None = None,
+    min_dose: float | None = None,
 ) -> tuple[list[np.ndarray], list[np.ndarray], dict[str, Any]]:
     """Return new physical recipes and the study's planned replicates.
 
@@ -234,7 +272,15 @@ def select_physical_batch(
     rejected = 0
     legal_planned: list[np.ndarray] = []
     for row in planned_rows:
-        if feasibility_violations(row, bounds, groups, ratios):
+        if physical_violations(
+            row,
+            bounds,
+            groups,
+            ratios,
+            params=params,
+            max_nonzero=max_nonzero,
+            min_dose=min_dose,
+        ):
             rejected += 1
             continue
         legal_planned.append(row)
@@ -245,14 +291,25 @@ def select_physical_batch(
     collisions = 0
     for row in proposed_rows:
         key = physical_key(row, decimals=decimals)
-        if key in occupied or key in planned_keys or key in fresh_keys:
+        illegal = bool(
+            physical_violations(
+                row,
+                bounds,
+                groups,
+                ratios,
+                params=params,
+                max_nonzero=max_nonzero,
+                min_dose=min_dose,
+            )
+        )
+        if illegal or key in occupied or key in planned_keys or key in fresh_keys:
             collisions += 1
             continue
         fresh.append(row)
         fresh_keys.add(key)
         if len(fresh) >= batch_size:
             break
-    grid, source = feasible_grid(params, bounds, groups, ratios)
+    grid, source = feasible_grid(params, bounds, groups, ratios, max_nonzero=max_nonzero, min_dose=min_dose)
     if grid is not None and len(fresh) < batch_size:
         taken = occupied | planned_keys | fresh_keys
         pool = [point for point in grid if physical_key(point, decimals=decimals) not in taken]

@@ -136,7 +136,7 @@ Supported `goal` values and their extra fields are detailed in
 | `target_variance_penalty` | float | — | Variance weighting for `goal="target"`. |
 | `sum_constraints` | array | — | `[{"indices":[0,1],"target_sum":1.0}, ...]` |
 | `ratio_constraints` | array | — | `[{"i":0,"j":1,"min_ratio":0.5,"max_ratio":2.0}, ...]`. A declared ratio keeps the denominator at least `1e-4` unless `min_denominator` is set. |
-| `ingredient_rules` | object | — | `{"max_nonzero": 4, "min_dose": 0.02}` inside each sum group. |
+| `ingredient_rules` | object | — | `{"max_nonzero": 4, "min_dose": 0.02}` inside each declared ingredient group. A factor outside the group keeps its own bounds. The returned recipe, a fully listed grid, and an explained row use the same count and dose. A listed grid with nothing free is exhausted and contains no new recipe. An explained row that breaks the rule is returned with the violation and is not rewritten. |
 | `mixture_transform` | `none` \| `ilr` | `none` | ILR coordinates for sum groups. The inverse is scaled onto the declared sum before projection. Not combined with PCA or categoricals. |
 | `return_maps` | bool | `false` | Return GP posterior maps in the response. |
 | `map_space` | `input` \| `pca` | `input` | Coordinate system for returned maps. |

@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 from scipy.optimize import LinearConstraint, minimize
 
+from .space import _resolution_frame
 from .utils import ratio_min_denominator
 
 _FEAS_ATOL = 1e-6
@@ -133,6 +134,72 @@ def feasibility_violations(
             messages.append(f"ratio x[{i}]/x[{j}] is {ratio:.6g}, minimum {rc['min_ratio']}")
         if rc.get("max_ratio") is not None and ratio > float(rc["max_ratio"]) + atol:
             messages.append(f"ratio x[{i}]/x[{j}] is {ratio:.6g}, maximum {rc['max_ratio']}")
+    return messages
+
+
+def _on_declared_tick(value: float, param: dict[str, Any], atol: float) -> bool:
+    frame = _resolution_frame(param)
+    if frame is None:
+        return True
+    origin, step, k_max = frame
+    if step == 0:
+        return True
+    nearest = int(round((float(value) - float(origin)) / float(step)))
+    nearest = min(max(nearest, 0), k_max)
+    return abs(float(value) - float(origin + nearest * step)) <= atol
+
+
+def ingredient_supports(params: list[dict[str, Any]], groups: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    if groups:
+        return groups
+    indices = [
+        i for i, param in enumerate(params) if param.get("type", "float") == "float" and float(param.get("min", 0)) <= 0
+    ]
+    return [{"indices": indices}] if indices else []
+
+
+def physical_violations(
+    x: np.ndarray,
+    bounds: list[tuple[float, float]],
+    sum_groups: list[dict[str, Any]] | None = None,
+    ratio_constraints: list[dict[str, Any]] | None = None,
+    *,
+    params: list[dict[str, Any]] | None = None,
+    max_nonzero: int | None = None,
+    min_dose: float | None = None,
+    supports: list[dict[str, Any]] | None = None,
+    atol: float = _FEAS_ATOL,
+) -> list[str]:
+    """Bounds, ticks, sums, ratios, active count, and minimum dose.
+
+    A coordinate at zero is inactive. A positive amount below the minimum dose
+    is not a legal inactive ingredient. An at-most-K rule allows zero active
+    coordinates. An off-tick value is named only when the factor declares a step.
+    """
+    values = np.asarray(x, dtype=float).reshape(-1)
+    messages = feasibility_violations(values, bounds, sum_groups, ratio_constraints, atol=atol)
+    if params is not None:
+        for index, param in enumerate(params[: values.shape[0]]):
+            if str(param.get("type", "float")) != "float":
+                continue
+            if not _on_declared_tick(float(values[index]), param, atol):
+                messages.append(f"x[{index}] {values[index]:.6g} is off the declared ticks")
+    if max_nonzero is None and not (min_dose is not None and float(min_dose) > 0):
+        return messages
+    groups = supports if supports is not None else ingredient_supports(params or [], sum_groups)
+    index_sets = [list(group.get("indices", [])) for group in groups] or [list(range(values.shape[0]))]
+    dose = None if min_dose is None else float(min_dose)
+    for indices in index_sets:
+        usable = [index for index in indices if 0 <= int(index) < values.shape[0]]
+        active = [index for index in usable if float(values[index]) > atol]
+        if max_nonzero is not None and len(active) > int(max_nonzero):
+            messages.append(f"active count {len(active)} exceeds {int(max_nonzero)} on {usable}")
+        if dose is None:
+            continue
+        for index in usable:
+            amount = float(values[index])
+            if atol < amount < dose - atol:
+                messages.append(f"x[{index}] {amount:.6g} is below the minimum dose {dose}")
     return messages
 
 
