@@ -161,12 +161,12 @@ def _input_transform(
         if not numeric:
             return None
     if mode == "standardize":
-        mean = tX.mean(dim=0)
-        std = tX.std(dim=0, unbiased=False)
+        # A rounded mean can give identical decimal inputs a tiny nonzero std.
+        constant = (tX == tX[0]).all(dim=0)
+        mean = torch.where(constant, tX[0], tX.mean(dim=0))
+        fallback = bounds[1] - bounds[0] if cat_dims and bounds is not None else 0.0
+        std = torch.where(constant, fallback, tX.std(dim=0, unbiased=False))
         if cat_dims:
-            if bounds is not None:
-                # With no observed variation, the declared span supplies the unit scale.
-                std = torch.where(std == 0, bounds[1] - bounds[0], std)
             mean[cat_dims] = 0
             std[cat_dims] = 1
         return _FixedStandardize(mean, _positive_or_floor(std))

@@ -152,6 +152,15 @@ def test_continuous_small_span_matches_across_units(monkeypatch, mode):
     torch.testing.assert_close(scaled(1.0), scaled(1e-6), atol=1e-8, rtol=0)
 
 
+def test_constant_continuous_column_keeps_standardization_fallback():
+    # The sample mean of three identical decimals can differ from the input by one ULP.
+    data = torch.full((3, 1), 0.1, dtype=torch.double)
+    bounds = torch.tensor([[0.0], [1.0]], dtype=data.dtype)
+    transform = gp._input_transform(data, bounds, "standardize")
+    torch.testing.assert_close(transform.std, torch.tensor([1e-6], dtype=data.dtype), rtol=0, atol=0)
+    torch.testing.assert_close(transform.transform(data), torch.zeros_like(data), rtol=0, atol=0)
+
+
 def test_degenerate_search_span_keeps_the_absolute_width():
     data = torch.tensor([[5.0, 0.2], [5.0, 0.25]], dtype=torch.double)
     box = torch.tensor([[5.0, 0.0], [5.0, 1.0]], dtype=torch.double)

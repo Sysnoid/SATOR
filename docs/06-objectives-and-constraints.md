@@ -351,8 +351,9 @@ through a study usually means throwing away samples.
   model are equal, standardization uses the declared span as its scale. A
   positive span is kept in the caller's units, including spans below `1e-6`,
   so the same thickness in metres and micrometres gets the same scaled
-  coordinate. A non-positive span still uses `1e-6`. Continuous-only models
-  use the same rule.
+  coordinate. Continuous-only models also retain small positive scales.
+  When a continuous-only input is constant, standardization centres it on
+  the observed value and uses the existing fallback scale of `1e-6`.
 - `value_normalization` — output preprocessing of `Y`. Standardized `Y` makes
   targets and thresholds easier to reason about; SATOR automatically converts
   user-supplied `target_value` and `threshold.value` into the normalized
