@@ -1,11 +1,13 @@
 """Model-space units in mixed objective and feasibility GPs."""
 
+import numpy as np
 import pytest
 import torch
 from botorch.models.gp_regression_mixed import MixedSingleTaskGP
 
-from sator_os_engine.core.models.optimize import OptimizationConfig
+from sator_os_engine.core.models.optimize import OptimizationConfig, OptimizeRequest
 from sator_os_engine.core.optimizer import gp
+from sator_os_engine.core.optimizer.mobo_engine import run_optimization
 
 
 @pytest.mark.parametrize(
@@ -54,6 +56,110 @@ def test_mixed_models_apply_scaling_to_numeric_columns_only(monkeypatch, mode, d
                 center, width = 2, 7
             torch.testing.assert_close(train[:, 1], (training[:, 1] - center) / width)
             torch.testing.assert_close(held_out[:, 1], (query[:, 1] - center) / width)
+
+
+def _film_study(scale: float, mode: str, constant: bool):
+    """Catalyst plus film thickness, in micrometres or the equivalent metres."""
+    thicknesses = [0.30] * 8 if constant else [0.15, 0.15, 0.28, 0.28, 0.42, 0.42, 0.22, 0.36]
+    labels = ["Pd", "Ni", "Pd", "Ni", "Pd", "Ni", "Pd", "Ni"]
+    request = OptimizeRequest(
+        dataset={
+            "X": [[label, value * scale] for label, value in zip(labels, thicknesses, strict=True)],
+            "Y": [[value] for value in (0.2, 0.8, 0.3, 0.9, 0.4, 1.0, 0.25, 0.7)],
+            "failed": [False, False, False, True, False, True, False, False],
+        },
+        search_space={
+            "parameters": [
+                {"name": "catalyst", "type": "categorical", "choices": ["Pd", "Ni"]},
+                {"name": "thickness", "type": "float", "min": 0.1 * scale, "max": 0.5 * scale},
+            ]
+        },
+        objectives={"response": {"goal": "max"}},
+        optimization_config=OptimizationConfig(parameter_scaling=mode, seed=17, batch_size=1),
+    )
+    query = np.array([[1.0, 0.33 * scale]])
+    captured: list = []
+    real = gp.build_models
+
+    def record(*args, **kwargs):
+        models = real(*args, **kwargs)
+        captured.append(models)
+        return models
+
+    gp.build_models = record
+    try:
+        result = run_optimization(request, device="cpu", explain_rows=query)
+    finally:
+        gp.build_models = real
+    objective, feasibility = captured[0].models
+    query_t = torch.tensor(query, dtype=objective.train_inputs[0].dtype)
+    with torch.no_grad():
+        return {
+            "objective_train": objective.train_inputs[0].detach(),
+            "objective_query": objective.transform_inputs(query_t).detach(),
+            "feasibility_train": feasibility.train_inputs[0].detach(),
+            "feasibility_query": feasibility.transform_inputs(query_t).detach(),
+            "category": result["predictions"][0]["candidate"]["catalyst"],
+            "thickness": float(result["predictions"][0]["candidate"]["thickness"]),
+            "feasible": result["predictions"][0]["candidate_feasible"],
+        }
+
+
+@pytest.mark.parametrize("mode", ["minmax", "standardize"])
+@pytest.mark.parametrize("constant", [False, True])
+def test_equivalent_film_thickness_reaches_the_same_mixed_inputs(monkeypatch, mode, constant):
+    # 0.1–0.5 micrometres and 1e-7–5e-7 metres are one physical range.
+    monkeypatch.setattr(gp, "fit_gpytorch_mll", lambda mll: mll.eval())
+    micrometres = _film_study(1.0, mode, constant)
+    metres = _film_study(1e-6, mode, constant)
+    for key in ("objective_train", "objective_query", "feasibility_train", "feasibility_query"):
+        assert torch.equal(micrometres[key][:, :1], metres[key][:, :1])
+        torch.testing.assert_close(micrometres[key][:, 1:], metres[key][:, 1:], atol=1e-8, rtol=0)
+    assert micrometres["category"] == metres["category"] == "Ni"
+    assert micrometres["feasible"] and metres["feasible"]
+    assert 0.1 <= micrometres["thickness"] <= 0.5
+    assert 1e-7 <= metres["thickness"] <= 5e-7
+
+
+def test_scaling_off_leaves_the_metre_thickness_unscaled(monkeypatch):
+    monkeypatch.setattr(gp, "fit_gpytorch_mll", lambda mll: mll.eval())
+    metres = _film_study(1e-6, "none", False)
+    assert metres["category"] == "Ni"
+    assert torch.equal(metres["objective_query"][:, :1], torch.tensor([[1.0]], dtype=torch.double))
+    torch.testing.assert_close(metres["objective_query"][:, 1:], torch.tensor([[3.3e-7]], dtype=torch.double))
+    torch.testing.assert_close(metres["feasibility_query"][:, 1:], torch.tensor([[3.3e-7]], dtype=torch.double))
+
+
+@pytest.mark.parametrize("mode", ["minmax", "standardize"])
+def test_continuous_small_span_matches_across_units(monkeypatch, mode):
+    # The shared scale rule also covers a model with no categorical column.
+    monkeypatch.setattr(gp, "fit_gpytorch_mll", lambda mll: mll.eval())
+    values = torch.tensor([[0.15], [0.28], [0.42]], dtype=torch.double)
+    outcomes = torch.tensor([[0.2], [0.4], [0.6]], dtype=torch.double)
+    bounds = torch.tensor([[0.1], [0.5]], dtype=torch.double)
+    query = torch.tensor([[0.33]], dtype=torch.double)
+
+    def scaled(scale: float) -> torch.Tensor:
+        models = gp.build_models(
+            values * scale,
+            outcomes,
+            OptimizationConfig(parameter_scaling=mode),
+            bounds=bounds * scale,
+        )
+        with torch.no_grad():
+            return models.models[0].transform_inputs(query * scale).detach()
+
+    torch.testing.assert_close(scaled(1.0), scaled(1e-6), atol=1e-8, rtol=0)
+
+
+def test_degenerate_search_span_keeps_the_absolute_width():
+    data = torch.tensor([[5.0, 0.2], [5.0, 0.25]], dtype=torch.double)
+    box = torch.tensor([[5.0, 0.0], [5.0, 1.0]], dtype=torch.double)
+    env = gp._data_envelope(data, box)
+    torch.testing.assert_close(env[:, 0], torch.tensor([5.0, 5.0 + 1e-6], dtype=torch.double))
+    assert float(env[0, 1]) >= 0.0
+    assert float(env[1, 1]) <= 1.0
+    assert float(env[1, 1] - env[0, 1]) > 0.05
 
 
 def test_categorical_only_models_keep_the_level_codes(monkeypatch):

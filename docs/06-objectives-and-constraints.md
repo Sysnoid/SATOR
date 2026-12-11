@@ -348,8 +348,11 @@ through a study usually means throwing away samples.
   different magnitudes. In mixed experiments this setting scales the numeric
   inputs to both objective and feasibility models. Categorical inputs keep
   their level codes. If all observations for a numeric setting in a mixed
-  model are equal, standardization uses the declared span as its scale, with
-  the usual minimum scale of `1e-6`.
+  model are equal, standardization uses the declared span as its scale. A
+  positive span is kept in the caller's units, including spans below `1e-6`,
+  so the same thickness in metres and micrometres gets the same scaled
+  coordinate. A non-positive span still uses `1e-6`. Continuous-only models
+  use the same rule.
 - `value_normalization` — output preprocessing of `Y`. Standardized `Y` makes
   targets and thresholds easier to reason about; SATOR automatically converts
   user-supplied `target_value` and `threshold.value` into the normalized

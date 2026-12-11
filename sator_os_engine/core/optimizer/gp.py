@@ -92,7 +92,7 @@ class _FixedStandardize(InputTransform, nn.Module):
         self.transform_on_fantasize = True
 
     def transform(self, X: torch.Tensor) -> torch.Tensor:
-        return (X - self.mean) / self.std.clamp_min(1e-12)
+        return (X - self.mean) / self.std
 
     def untransform(self, X: torch.Tensor) -> torch.Tensor:
         return X * self.std + self.mean
@@ -138,6 +138,15 @@ class _MinMaxOutcome(OutcomeTransform, nn.Module):
         )
 
 
+def _positive_or_floor(values: torch.Tensor) -> torch.Tensor:
+    """Keep a positive scale in the caller's units.
+
+    A non-positive value still uses ``1e-6`` so a degenerate bound cannot
+    divide by zero. Positive values are not lifted to that absolute floor.
+    """
+    return torch.where(values > 0, values, values.new_full(values.shape, 1e-6))
+
+
 def _input_transform(
     tX: torch.Tensor, bounds: torch.Tensor | None, scaling: str | None, cat_dims: list[int] | None = None
 ):
@@ -160,7 +169,7 @@ def _input_transform(
                 std = torch.where(std == 0, bounds[1] - bounds[0], std)
             mean[cat_dims] = 0
             std[cat_dims] = 1
-        return _FixedStandardize(mean, std.clamp_min(1e-6))
+        return _FixedStandardize(mean, _positive_or_floor(std))
     if bounds is not None:
         # Normalize to the data envelope, widened by 10% of the search box and
         # clipped to that box. Dedup still uses the full search bounds.
@@ -171,10 +180,16 @@ def _input_transform(
 def _data_envelope(tX: torch.Tensor, bounds: torch.Tensor, widen: float = 0.1) -> torch.Tensor:
     data_lo = tX.min(dim=0).values
     data_hi = tX.max(dim=0).values
-    span = (bounds[1] - bounds[0]).clamp_min(1e-6)
+    raw_span = bounds[1] - bounds[0]
+    span = _positive_or_floor(raw_span)
     lo = torch.maximum(bounds[0], data_lo - widen * span)
     hi = torch.minimum(bounds[1], data_hi + widen * span)
-    hi = torch.maximum(hi, lo + 1e-6)
+    # A positive span that clips to nothing falls back to the declared box.
+    # A non-positive span keeps the historical absolute width of 1e-6.
+    collapsed = (raw_span > 0) & (hi <= lo)
+    lo = torch.where(collapsed, bounds[0], lo)
+    hi = torch.where(collapsed, bounds[1], hi)
+    hi = torch.where(raw_span > 0, hi, lo + 1e-6)
     return torch.stack([lo, hi])
 
 
