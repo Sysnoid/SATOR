@@ -241,6 +241,8 @@ def select_physical_batch(
     fresh_setting: bool = False,
     max_nonzero: int | None = None,
     min_dose: float | None = None,
+    score_pool: Callable[[list[np.ndarray], list[np.ndarray]], list[float]] | None = None,
+    acquisition: str | None = None,
 ) -> tuple[list[np.ndarray], list[np.ndarray], dict[str, Any]]:
     """Return new physical recipes and the study's planned replicates.
 
@@ -248,23 +250,34 @@ def select_physical_batch(
     for an untried setting, and an omitted pending list matches an empty one.
     A pending or measured setting is not returned as a new recipe. ``planned``
     is returned separately because the study named those replicates. ``rank``
-    scores a free grid point, higher meaning better. Without it, tick order
-    is the fallback.
+    scores one free grid point, higher meaning better. ``score_pool`` scores
+    the whole remaining pool in one call, which is how a sampler is shared.
+    Equal scores keep the order in which the grid was enumerated, including
+    after an earlier pick has reordered the pool. Without a score, tick order
+    is the fallback. ``acquisition`` is the name already chosen for the ask.
     """
+
+    def _with_acquisition(report: dict[str, Any]) -> dict[str, Any]:
+        if acquisition is not None:
+            report["acquisition"] = acquisition
+        return report
+
     proposed_rows = [np.asarray(row, dtype=float).reshape(-1) for row in proposed]
     decimals = _identity_decimals(params)
     if not fresh_setting and not pending and not planned:
         return (
             proposed_rows[:batch_size],
             [],
-            {
-                "status": "unchanged",
-                "grid_enumerated": False,
-                "grid_source": None,
-                "collisions_removed": 0,
-                "returned_new": min(len(proposed_rows), batch_size),
-                "planned_replicates": 0,
-            },
+            _with_acquisition(
+                {
+                    "status": "unchanged",
+                    "grid_enumerated": False,
+                    "grid_source": None,
+                    "collisions_removed": 0,
+                    "returned_new": min(len(proposed_rows), batch_size),
+                    "planned_replicates": 0,
+                }
+            ),
         )
     occupied = {physical_key(row, decimals=decimals) for row in _snap_rows(measured, params)}
     occupied.update(physical_key(row, decimals=decimals) for row in _snap_rows(pending, params))
@@ -310,17 +323,34 @@ def select_physical_batch(
         if len(fresh) >= batch_size:
             break
     grid, source = feasible_grid(params, bounds, groups, ratios, max_nonzero=max_nonzero, min_dose=min_dose)
+    grid_index = {physical_key(point, decimals=decimals): index for index, point in enumerate(grid or [])}
+
+    def _by_enumerated_order(pool: list[np.ndarray], values: list[float]) -> list[np.ndarray]:
+        order = sorted(
+            range(len(pool)),
+            key=lambda index: (
+                -float(values[index]),
+                grid_index[physical_key(pool[index], decimals=decimals)],
+            ),
+        )
+        return [pool[index] for index in order]
+
     if grid is not None and len(fresh) < batch_size:
         taken = occupied | planned_keys | fresh_keys
         pool = [point for point in grid if physical_key(point, decimals=decimals) not in taken]
-        if rank is not None and len(pool) > 1:
-            pool = sorted(pool, key=rank, reverse=True)
-        for point in pool:
+        if score_pool is not None and len(pool) > 1:
+            pool = _by_enumerated_order(pool, list(score_pool(pool, list(fresh))))
+        elif rank is not None and len(pool) > 1:
+            pool = _by_enumerated_order(pool, [float(rank(point)) for point in pool])
+        while pool and len(fresh) < batch_size:
+            point = pool.pop(0)
             key = physical_key(point, decimals=decimals)
             fresh.append(point)
             fresh_keys.add(key)
-            if len(fresh) >= batch_size:
-                break
+            if len(fresh) >= batch_size or not pool:
+                continue
+            if score_pool is not None and len(pool) > 1:
+                pool = _by_enumerated_order(pool, list(score_pool(pool, list(fresh))))
     free = None if grid is None else sum(1 for point in grid if physical_key(point, decimals=decimals) not in occupied)
     if grid is not None and free == 0:
         status = "exhausted"
@@ -333,16 +363,18 @@ def select_physical_batch(
     return (
         fresh,
         planned_rows,
-        {
-            "status": status,
-            "grid_enumerated": grid is not None,
-            "grid_source": None if grid is None else source,
-            "feasible_grid": None if grid is None else len(grid),
-            "occupied": len(occupied),
-            "free_feasible": free,
-            "collisions_removed": collisions,
-            "returned_new": len(fresh),
-            "planned_replicates": len(planned_rows),
-            "planned_rejected": rejected,
-        },
+        _with_acquisition(
+            {
+                "status": status,
+                "grid_enumerated": grid is not None,
+                "grid_source": None if grid is None else source,
+                "feasible_grid": None if grid is None else len(grid),
+                "occupied": len(occupied),
+                "free_feasible": free,
+                "collisions_removed": collisions,
+                "returned_new": len(fresh),
+                "planned_replicates": len(planned_rows),
+                "planned_rejected": rejected,
+            }
+        ),
     )

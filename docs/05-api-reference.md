@@ -118,7 +118,7 @@ Supported `goal` values and their extra fields are detailed in
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `acquisition` | string | `qnehvi` | `qnehvi`, `qehvi`, `qnoisyehvi`, `qlognei`, `parego`, `qei`, `qpi`, `qucb`, `sobol`, or `auto`. `auto` with `mode: lab` uses qLogNEI / qLogNEHVI. |
-| `mode` | `lab` \| `throughput` | `lab` | `lab` treats `acquisition: auto` as noisy. `throughput` keeps qLogEI / qLogEHVI unless `Yvar`, replicates, or failures are present. |
+| `mode` | `lab` \| `throughput` | `lab` | `lab` treats `acquisition: auto` as noisy. `throughput` keeps qLogEI / qLogEHVI unless `Yvar`, a collapsed measured repeat, or failures are present. Pending and planned copies are not measured repeats. A listed grid scores with that same acquisition. |
 | `model` | `gp` \| `saas_map` \| `saas` \| `kpls` | `gp` | Surrogate on the original inputs. `saas_map` is MAP-SAAS. `saas` is fully Bayesian SAAS (NUTS; `gp_config.warmup_steps` 256, `num_samples` 128, `thinning` 16). `kpls` is a Matern kernel on PLS scores, rank `gp_config.kpls_rank` (default 4). |
 | `route` | `direct` \| `trust_region` \| `auto` | `direct` | `trust_region` searches a TuRBO box replayed from the ordered dataset. `auto` chooses the model and the route from the number of rows and inputs and returns the reason in `diagnostics.advisor`. |
 | `batch_mass` | float | — | When set, the response includes `batch_sheet` with grams per well for this total mass. |

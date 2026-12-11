@@ -273,14 +273,32 @@ def test_optimize_route_reports_exhaustion_instead_of_the_midpoint():
         assert submitted.status_code == 202
         job_id = submitted.json()["job_id"]
         result = None
-        for _ in range(120):
+        started = time.perf_counter()
+        last: dict = {}
+        # This job completed in 21.1 s beside a 57.8 s occupied-dose job. The
+        # previous 24 s poll could still observe it RUNNING when the machine was busy.
+        for _ in range(600):
             response = client.get(f"/v1/jobs/{job_id}/result", headers={"x-api-key": "test-key"})
-            if response.status_code == 200 and "predictions" in response.json():
+            payload = response.json()
+            if response.status_code == 200 and "predictions" in payload:
                 result = response.json()
+                break
+            last = payload if isinstance(payload, dict) else {"body": payload}
+            if last.get("status") in {"FAILED", "CANCELLED"}:
                 break
             time.sleep(0.2)
         else:
-            raise AssertionError("optimize result not ready in time")
+            elapsed = time.perf_counter() - started
+            raise AssertionError(
+                f"optimize job {job_id} not complete after {elapsed:.1f}s; "
+                f"status={last.get('status')} error={last.get('error')}"
+            )
+        if result is None:
+            elapsed = time.perf_counter() - started
+            raise AssertionError(
+                f"optimize job {job_id} ended after {elapsed:.1f}s; "
+                f"status={last.get('status')} error={last.get('error')}"
+            )
     assert result is not None
     assert result["predictions"] == []
     occupancy = result["diagnostics"]["physical_occupancy"]

@@ -183,6 +183,7 @@ def _run_optimization_locked(
     yvar_raw = dataset.get("Yvar") if isinstance(dataset, dict) else None
     failed_raw = dataset.get("failed") if isinstance(dataset, dict) else None
     prepared = prepare_observations(X_np, Y_np, yvar_raw, failed_raw)
+    observed_repeats = int(prepared["collapsed"]) > 0
     X_np = prepared["X"]
     Y_np = prepared["Y"]
     y_finite = np.isfinite(Y_np)
@@ -400,6 +401,7 @@ def _run_optimization_locked(
             X_pending=x_pending,
             return_model_space=use_ilr,
             optional_ineq=score_box,
+            observed_repeats=observed_repeats,
         )
     else:
         cand = select_candidates_multiobjective(
@@ -422,6 +424,7 @@ def _run_optimization_locked(
             X_pending=x_pending,
             return_model_space=use_ilr,
             optional_ineq=score_box,
+            observed_repeats=observed_repeats,
         )
 
     preds: list[dict[str, Any]] = []
@@ -659,6 +662,42 @@ def _run_optimization_locked(
                 total += float(posterior.mean.detach().cpu().numpy().ravel()[0])
             return total
 
+        def _latent_row(recipe: np.ndarray) -> np.ndarray:
+            vector = np.asarray(recipe, dtype=float).reshape(-1)
+            if use_ilr and encoder is not None:
+                return np.asarray(encoder.forward(vector).reshape(-1), dtype=float)
+            if use_pca_model and pca is not None:
+                from .preprocess import input_to_z_norm as _to_z
+
+                return np.asarray(_to_z(pca, pc_mins, pc_range, vector.reshape(1, -1)).reshape(-1), dtype=float)
+            return vector
+
+        from .acquisition import listed_grid_rank, q1_reference, resolve_acquisition_name, score_q1_rows
+
+        resolved_acquisition = resolve_acquisition_name(req, n_obj, tX, observed_repeats=observed_repeats)
+        replacement = listed_grid_rank(resolved_acquisition, req, n_obj)
+        best_f, sample_count = q1_reference(req, Y_np[:, 0]) if replacement else (0.0, 256)
+
+        def _score_pool(pool: list[np.ndarray], chosen: list[np.ndarray]) -> list[float]:
+            latents = np.vstack([_latent_row(row) for row in pool])
+            pending = x_pending
+            if chosen:
+                added = torch.tensor(np.vstack([_latent_row(row) for row in chosen]), dtype=tdtype, device=tdevice)
+                pending = added if x_pending is None else torch.cat([x_pending, added], dim=0)
+            values = score_q1_rows(
+                acq_model,
+                latents,
+                name=str(replacement),
+                best_f=best_f,
+                baseline=acq_train,
+                pending=pending,
+                seed=rng_seed,
+                sample_count=sample_count,
+                dtype=tdtype,
+                device=tdevice,
+            )
+            return [float(value) for value in values]
+
         fresh_rows, planned_rows, occupancy_report = select_physical_batch(
             explained_x,
             X_np,
@@ -669,11 +708,14 @@ def _run_optimization_locked(
             groups,
             ratios,
             num,
-            rank=_training_score,
+            None if replacement else _training_score,
             fresh_setting=isinstance(dataset, dict) and dataset.get("fresh_setting") is True,
             max_nonzero=max_nonzero,
             min_dose=min_dose,
+            score_pool=_score_pool if replacement else None,
+            acquisition=resolved_acquisition,
         )
+        occupancy_report["replacement_rank"] = replacement or "posterior_mean"
         if occupancy_report["status"] != "unchanged" or planned_rows:
 
             def _prediction_at(recipe: np.ndarray, *, planned: bool) -> dict[str, Any]:
@@ -904,7 +946,10 @@ def _run_optimization_locked(
                 info["scaler_scale"] = np.asarray(scaler_scale).tolist()
             encoding_info = info
 
-    from .acquisition import resolve_acquisition_name
+    if scoring_supplied:
+        from .acquisition import resolve_acquisition_name
+
+        resolved_acquisition = resolve_acquisition_name(req, n_obj, tX, observed_repeats=observed_repeats)
 
     sator_version, botorch_version = _component_versions()
     diagnostics: dict[str, Any] = {
@@ -913,7 +958,7 @@ def _run_optimization_locked(
         "seed": int(rng_seed),
         "batch_size": num,
         "mode": str(getattr(cfg, "mode", "lab")),
-        "acquisition": "explain" if scoring_supplied else resolve_acquisition_name(req, n_obj, tX),
+        "acquisition": "explain" if scoring_supplied else resolved_acquisition,
         "sensitivities": sensitivities,
         "dropped_rows": dropped_rows,
         "rows_collapsed": int(prepared["collapsed"]),

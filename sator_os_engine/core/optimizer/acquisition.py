@@ -119,12 +119,21 @@ def _replicate_rows(train_X: torch.Tensor | None) -> bool:
     return len(keys) < int(rows.shape[0])
 
 
-def resolve_acquisition_name(req: Any, n_obj: int, train_X: torch.Tensor | None = None) -> str:
+def resolve_acquisition_name(
+    req: Any,
+    n_obj: int,
+    train_X: torch.Tensor | None = None,
+    *,
+    observed_repeats: bool = False,
+) -> str:
     """Map ``acquisition: auto`` to a concrete BoTorch acquisition.
 
     Lab mode treats measurements as noisy, so ``auto`` selects qLogNEI or
     qLogNEHVI. Throughput mode keeps qLogEI / qLogEHVI unless the dataset
-    carries ``Yvar``, replicate rows, or failed batches.
+    carries ``Yvar``, failed batches, or a repeated measured setting.
+    ``observed_repeats`` is that preparation result. The training matrix is
+    already one row per setting, so it cannot show the collapse by itself.
+    Pending and planned copies are not measured repeats.
     """
     name = _normalize_acquisition_name(req)
     if name != "auto":
@@ -133,7 +142,7 @@ def resolve_acquisition_name(req: Any, n_obj: int, train_X: torch.Tensor | None 
     mode = str(getattr(cfg, "mode", "lab") or "lab").strip().lower()
     dataset = getattr(req, "dataset", None)
     explicit = isinstance(dataset, dict) and (dataset.get("Yvar") is not None or dataset.get("failed") is not None)
-    noisy = mode != "throughput" or explicit or _replicate_rows(train_X)
+    noisy = mode != "throughput" or explicit or observed_repeats or _replicate_rows(train_X)
     if int(n_obj) <= 1:
         return "qlognei" if noisy else "qlogei"
     return "qlognehvi" if noisy else "qnehvi"
@@ -797,6 +806,7 @@ def select_candidates_single_objective(
     X_pending: torch.Tensor | None = None,
     return_model_space: bool = False,
     optional_ineq: list[Any] | None = None,
+    observed_repeats: bool = False,
 ) -> torch.Tensor:
     # Coerce bounds to tensors if lists were passed
     if not hasattr(bounds_input, "shape"):
@@ -805,7 +815,7 @@ def select_candidates_single_objective(
         bounds_model = torch.tensor(bounds_model, dtype=tdtype, device=tdevice)
 
     seed = resolve_seed(rng_seed)
-    name = resolve_acquisition_name(req, 1, train_X)
+    name = resolve_acquisition_name(req, 1, train_X, observed_repeats=observed_repeats)
     ap = _acquisition_params(req)
     obj_cfgs = _objective_cfgs(req)
     cfg0 = obj_cfgs[0] if obj_cfgs else {"goal": "min"}
@@ -1024,6 +1034,7 @@ def select_candidates_multiobjective(
     X_pending: torch.Tensor | None = None,
     return_model_space: bool = False,
     optional_ineq: list[Any] | None = None,
+    observed_repeats: bool = False,
 ) -> torch.Tensor:
     # Coerce bounds to tensors if lists were passed
     if not hasattr(bounds_input, "shape"):
@@ -1031,7 +1042,7 @@ def select_candidates_multiobjective(
     if not hasattr(bounds_model, "shape"):
         bounds_model = torch.tensor(bounds_model, dtype=tdtype, device=tdevice)
     seed = resolve_seed(rng_seed)
-    name = resolve_acquisition_name(req, len(goals), train_X)
+    name = resolve_acquisition_name(req, len(goals), train_X, observed_repeats=observed_repeats)
     goal_names = [normalize_goal(g) for g in goals]
     cfgs = _objective_cfgs(req, goal_names)
     for i, g in enumerate(goal_names):
@@ -1246,3 +1257,105 @@ def select_candidates_multiobjective(
         z_norm = np.clip(z_norm, lo, hi)
         return torch.tensor(z_norm, dtype=tdtype, device=tdevice)
     return torch.tensor(cand_np, dtype=tdtype, device=tdevice)
+
+
+_Q1_LOG_EI = frozenset({"qlogei", "logei", "ei", "qei"})
+_Q1_NOISY = frozenset({"qlognei", "qnei"})
+
+
+def listed_grid_rank(name: str, req: Any, n_obj: int) -> str | None:
+    """Return ``name`` when a listed grid scores it, otherwise none.
+
+    The caller passes the name already resolved for the suggestion. Sobol,
+    probability of improvement, upper confidence bound, threshold goals, and
+    more than one objective keep posterior-mean order.
+    """
+    if int(n_obj) != 1 or (name not in _Q1_LOG_EI and name not in _Q1_NOISY):
+        return None
+    cfgs = _objective_cfgs(req)
+    cfg0 = cfgs[0] if cfgs else {"goal": "min"}
+    goal = normalize_goal(cfg0.get("goal", "min"))
+    if _bound_specs(goal, cfg0):
+        return None
+    return name
+
+
+def grid_replacement_acquisition(
+    req: Any,
+    n_obj: int,
+    train_X: torch.Tensor | None = None,
+    *,
+    observed_repeats: bool = False,
+) -> str | None:
+    """The q=1 acquisition used to order a listed grid, or none.
+
+    Sobol, probability of improvement, upper confidence bound, threshold
+    goals, and more than one objective keep posterior-mean order. A joint
+    batch over the legal rows is not scored; the caller takes one row at a
+    time and appends it to the pending set. ``observed_repeats`` is the same
+    preparation flag the suggestion uses.
+    """
+    name = resolve_acquisition_name(req, n_obj, train_X, observed_repeats=observed_repeats)
+    return listed_grid_rank(name, req, n_obj)
+
+
+def q1_reference(req: Any, y_user: np.ndarray) -> tuple[float, int]:
+    """Best signed observation and the Monte Carlo sample count for q=1."""
+    cfgs = _objective_cfgs(req)
+    cfg0 = cfgs[0] if cfgs else {"goal": "min"}
+    goal = normalize_goal(cfg0.get("goal", "min"))
+    best = _best_signed(np.asarray(y_user, dtype=float), goal, cfg0)
+    sample_count = int(_acquisition_params(req).get("qmc_samples", 256) or 256)
+    return best, sample_count
+
+
+def score_q1_rows(
+    model: Any,
+    rows: np.ndarray,
+    *,
+    name: str,
+    best_f: float,
+    baseline: torch.Tensor | None,
+    pending: torch.Tensor | None,
+    seed: int | None,
+    sample_count: int,
+    dtype: torch.dtype,
+    device: torch.device,
+) -> np.ndarray:
+    """Return one q=1 acquisition value per row, higher meaning better.
+
+    The rows share one sampler draw. Call the same rows again with the same
+    seed to repeat that draw. A one-row call starts a new draw, so it is not
+    the exhaustive score of a noisy acquisition. Pass the previously chosen
+    rows in ``pending`` and the same ``seed`` to score the next point.
+    Equal values keep the order of ``rows``.
+    """
+    if seed is not None:
+        torch.manual_seed(int(seed))
+    acqf_model = _single_task_model(model)
+    matrix = np.atleast_2d(np.asarray(rows, dtype=float))
+    rows_t = torch.tensor(matrix, dtype=dtype, device=device)
+    sampler = _sobol_qmc_sampler(sample_count, seed, dtype, device)
+    pending_t = _as_pending(pending, dtype, device)
+    if name in _Q1_NOISY:
+        if baseline is None:
+            raise ValueError("a noisy acquisition needs the training rows")
+        acqf: Any = qLogNoisyExpectedImprovement(
+            acqf_model,
+            X_baseline=_as_pending(baseline, dtype, device),
+            sampler=sampler,
+            X_pending=pending_t,
+            prune_baseline=True,
+        )
+    elif name in _Q1_LOG_EI:
+        acqf = qLogExpectedImprovement(
+            acqf_model,
+            best_f=float(best_f),
+            sampler=sampler,
+            X_pending=pending_t,
+        )
+    else:
+        raise ValueError(f"acquisition {name} is not scored on the legal grid")
+    with torch.no_grad():
+        values = acqf(rows_t.unsqueeze(-2))
+    return np.asarray(values.detach().cpu().numpy(), dtype=float).reshape(-1)

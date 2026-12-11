@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- On a finite grid, the optimizer ranks unused settings with the supported single-objective acquisition and accounts for earlier picks in the batch. Equal scores retain grid order.
+- Throughput auto-selection uses a noisy acquisition for pooled repeat measurements, supplied observation variance or failed rows. The grid scorer and occupancy diagnostics use the same acquisition name.
 - A deployment can save a screening study, record observations, and book one stored proposal candidate as a pending run. After that run is measured, a current proposal read says the candidate is not pending, while retrying the original booking key still returns the acknowledgement that said it was pending. The stored schema version is 8, and an older supported bundle still imports.
 - A follow-up that is physically infeasible reports that reason and its violations, including when the same point is already occupied. A legal occupied setting still reports that it is occupied. Neither refusal writes a proposal or changes the pending queue.
 - Space-filling designs report an unreachable mixture total before sampling. Invalid sum indices and numeric overflow return HTTP 422 with a readable reason.
