@@ -356,14 +356,27 @@ class BookCandidateRequest(BaseModel):
         return value
 
 
-_EXTRA_FRACTION = re.compile(r"[.,](?P<digits>\d+)\s*(?:Z|[+-]\d{2}(?::?\d{2}){0,2})?\s*$")
+_CLOCK_SUFFIX = re.compile(
+    r"(?:[.,](?P<fraction>[0-9]+))?(?P<offset>Z|[+-][0-9]{2}(?:(?::[0-9]{2}){1,2}|(?:[0-9]{2}){0,2}))$"
+)
 
 
 def measured_instant(value: str) -> Decimal:
-    """UTC seconds, accepting every offset spelling ``datetime.fromisoformat`` accepts.
-
-    Digits past microseconds stay in the ordering key. The submitted text is unchanged.
-    """
+    """Return a UTC ordering key while preserving the original observation text."""
+    fraction = Decimal(0)
+    suffix = _CLOCK_SUFFIX.search(value)
+    if suffix is not None:
+        # Python 3.10 expects colon-separated offsets and restricted fractional precision.
+        # Parse the whole second with datetime and keep the clock fraction in Decimal.
+        offset = suffix["offset"]
+        if offset == "Z":
+            offset = "+00:00"
+        else:
+            digits = offset[1:].replace(":", "").ljust(4, "0")
+            offset = offset[0] + ":".join(digits[i : i + 2] for i in range(0, len(digits), 2))
+        value = value[: suffix.start()] + offset
+        if suffix["fraction"]:
+            fraction = Decimal("0." + suffix["fraction"])
     try:
         parsed = datetime.fromisoformat(value)
     except ValueError as exc:
@@ -377,10 +390,4 @@ def measured_instant(value: str) -> Decimal:
         + Decimal(delta.seconds)
         + (Decimal(delta.microseconds) / Decimal(1_000_000))
     )
-    match = _EXTRA_FRACTION.search(value)
-    if match is None:
-        return seconds
-    digits = match.group("digits")
-    if len(digits) <= 6:
-        return seconds
-    return seconds + (Decimal(digits[6:]) / (Decimal(10) ** len(digits)))
+    return seconds + fraction

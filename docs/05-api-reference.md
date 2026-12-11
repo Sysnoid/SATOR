@@ -410,6 +410,10 @@ A candidate that omits a parameter is a 422.
 
 ## 5.9 Saved studies
 
+Supply an ISO-8601 offset on observation timestamps. SATOR keeps the supplied
+text and orders observations by their UTC instant, including fractional seconds
+beyond microsecond precision. Both `+02:00` and `+0200` identify the same offset.
+
 A deployment can keep the study for `SATOR_DEPLOYMENT_OWNER` under `SATOR_WORKSPACE_DIR`. One-shot `POST /v1/optimize` and `POST /v1/design` do not write that record. Creating a project, saving a plan, recording an observation, proposing a follow-up, booking a candidate, exporting, and extending retention require `Idempotency-Key` (1–200 characters). The same key and body return the stored `201`. A different body for a visible project is `409` `idempotency conflict`. A stale `expected_revision` with a new key is `409` `revision conflict`. Another owner's project is `404`.
 
 `POST /v1/projects/{project_id}/proposals/{proposal_id}/bookings` names the revision and the candidate. Settings and units come from the saved candidate and the plan, not from this body.
