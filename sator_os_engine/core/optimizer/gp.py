@@ -11,6 +11,7 @@ from botorch.models import ModelListGP, SingleTaskGP
 from botorch.models.gp_regression_mixed import MixedSingleTaskGP
 from botorch.models.transforms.input import InputTransform, Normalize
 from botorch.models.transforms.outcome import OutcomeTransform, Standardize, TransformedPosterior
+from botorch.utils.transforms import normalize_indices
 from gpytorch.mlls import ExactMarginalLogLikelihood
 
 from .kpls import fit_kpls_weights, kpls_covar
@@ -137,20 +138,34 @@ class _MinMaxOutcome(OutcomeTransform, nn.Module):
         )
 
 
-def _input_transform(tX: torch.Tensor, bounds: torch.Tensor | None, scaling: str | None):
+def _input_transform(
+    tX: torch.Tensor, bounds: torch.Tensor | None, scaling: str | None, cat_dims: list[int] | None = None
+):
     mode = (scaling or "minmax").strip().lower()
     d = int(tX.shape[-1])
     if mode == "none":
         return None
+    numeric = None
+    if cat_dims:
+        cat_dims = normalize_indices(cat_dims, d)
+        numeric = sorted(set(range(d)).difference(cat_dims))
+        if not numeric:
+            return None
     if mode == "standardize":
         mean = tX.mean(dim=0)
         std = tX.std(dim=0, unbiased=False)
+        if cat_dims:
+            if bounds is not None:
+                # With no observed variation, the declared span supplies the unit scale.
+                std = torch.where(std == 0, bounds[1] - bounds[0], std)
+            mean[cat_dims] = 0
+            std[cat_dims] = 1
         return _FixedStandardize(mean, std.clamp_min(1e-6))
     if bounds is not None:
         # Normalize to the data envelope, widened by 10% of the search box and
         # clipped to that box. Dedup still uses the full search bounds.
-        return Normalize(d=d, bounds=_data_envelope(tX, bounds))
-    return Normalize(d=d)
+        return Normalize(d=d, indices=numeric, bounds=_data_envelope(tX, bounds))
+    return Normalize(d=d, indices=numeric)
 
 
 def _data_envelope(tX: torch.Tensor, bounds: torch.Tensor, widen: float = 0.1) -> torch.Tensor:
@@ -273,7 +288,7 @@ def build_models(
                 yi,
                 cat_dims=cat_dims,
                 train_Yvar=yvar_i,
-                input_transform=None,
+                input_transform=_input_transform(xi, bounds, scaling, cat_dims),
                 outcome_transform=outcome,
             )
         elif kind == "saas_map":
@@ -327,7 +342,7 @@ def build_models(
                     tX,
                     yf,
                     cat_dims=cat_dims,
-                    input_transform=None,
+                    input_transform=_input_transform(tX, bounds, scaling, cat_dims),
                     outcome_transform=Standardize(m=1),
                 )
             else:

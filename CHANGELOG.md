@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Mixed objective and feasibility GPs honor `parameter_scaling` for numeric settings such as residence time. Categorical settings keep their level codes.
 - Saved observations retain the supplied ISO-8601 timestamp and sort by UTC instant, including submicrosecond differences, on Python 3.10 and later.
 - On a finite grid, the optimizer ranks unused settings with the supported single-objective acquisition and accounts for earlier picks in the batch. Equal scores retain grid order.
 - Throughput auto-selection uses a noisy acquisition for pooled repeat measurements, supplied observation variance or failed rows. The grid scorer and occupancy diagnostics use the same acquisition name.

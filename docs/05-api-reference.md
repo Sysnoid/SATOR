@@ -131,7 +131,7 @@ Supported `goal` values and their extra fields are detailed in
 | `use_pca` | bool | `false` | Fit PCA on `X` for modeling and/or visualization. |
 | `pca_dimension` | int or `"auto"` | — | Required when `use_pca=true`. `1 <= k <= min(n-1, d)`, or `"auto"` for 95% variance capped at 10. |
 | `pca_margin` | float | `0` | Kept for compatibility. PCA acquisition searches in the original variables, so the latent margin is not the search box. |
-| `parameter_scaling` | `none` \| `standardize` \| `minmax` | `minmax` | Input transform. Default min-max uses the search bounds. |
+| `parameter_scaling` | `none` \| `standardize` \| `minmax` | `minmax` | GP input scaling. Default min–max pads the observed range by 10% of the search span at each end and clips it to the search bounds. Mixed objective and feasibility models scale numeric parameters and retain categorical level codes. |
 | `value_normalization` | `none` \| `standardize` \| `minmax` | `standardize` | Outcome transform inside the GP. |
 | `target_tolerance` | float | — | Tolerance band around target-attainment goals. |
 | `target_variance_penalty` | float | — | Variance weighting for `goal="target"`. |

@@ -345,7 +345,11 @@ through a study usually means throwing away samples.
 
 - `parameter_scaling` — input preprocessing (`none` / `standardize` / `minmax`).
   Improves GP numerical conditioning, especially when parameters span very
-  different magnitudes.
+  different magnitudes. In mixed experiments this setting scales the numeric
+  inputs to both objective and feasibility models. Categorical inputs keep
+  their level codes. If all observations for a numeric setting in a mixed
+  model are equal, standardization uses the declared span as its scale, with
+  the usual minimum scale of `1e-6`.
 - `value_normalization` — output preprocessing of `Y`. Standardized `Y` makes
   targets and thresholds easier to reason about; SATOR automatically converts
   user-supplied `target_value` and `threshold.value` into the normalized
