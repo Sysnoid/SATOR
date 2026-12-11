@@ -38,6 +38,8 @@ A ready-to-edit template lives in [`.env.example`](../.env.example).
 | `SATOR_JOB_TIMEOUT_SEC` | `300` | Maximum wall time for a single job |
 | `SATOR_CONCURRENCY` | `4` | Max concurrent running jobs |
 | `SATOR_ENABLE_METRICS` | `true` | Expose `GET /metrics` in Prometheus format |
+| `SATOR_WORKSPACE_DIR` | *(unset)* | Directory for the saved-study database and managed files. Use a persistent volume for studies that must survive a restart. |
+| `SATOR_DEPLOYMENT_OWNER` | *(unset)* | Owner identity for the deployment's saved studies. Configure it together with the workspace directory. |
 | `SATOR_STORE_SWEEP_INTERVAL_SEC` | `60` | Interval for in-process store hygiene sweeps |
 | `SATOR_RATE_LIMIT_MAX_KEYS` | `50000` | Hard cap on rate-limiter key table size |
 | `SATOR_EXPOSE_ERROR_DETAILS` | `false` | Include exception text in 500 responses (dev only) |

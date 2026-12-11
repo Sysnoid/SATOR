@@ -78,7 +78,7 @@ review, use `vulture sator_os_engine --min-confidence 100`. The
   matches the subject. Keep unrelated work in a separate commit.
 
 ## Development quickstart
-- Create and activate a virtualenv, then from the repo root: `pip install -e ".[dev]"` (or `pip install -r requirements.txt` and `pip install -e .`). See [`docs/03-installation.md`](docs/03-installation.md) for CPU vs GPU installs and containers.
+- Create and activate a virtualenv, then run `python -m pip install -e ".[dev,mcp]"` from the repository root to install the test dependencies used by CI. See [docs/03-installation.md](docs/03-installation.md) for CPU and GPU installs and containers.
 - Run the server locally: `sator-server`.
 - Examples live in `examples/`; tests in `tests/`.
 

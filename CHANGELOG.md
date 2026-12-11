@@ -4,7 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- A deployment can save a screening study, record observations, and book one stored proposal candidate as a pending run. After that run is measured, a current proposal read says the candidate is not pending, while retrying the original booking key still returns the acknowledgement that said it was pending. The stored schema version is 8, and an older supported bundle still imports.
+- A follow-up that is physically infeasible reports that reason and its violations, including when the same point is already occupied. A legal occupied setting still reports that it is occupied. Neither refusal writes a proposal or changes the pending queue.
 - Space-filling designs report an unreachable mixture total before sampling. Invalid sum indices and numeric overflow return HTTP 422 with a readable reason.
+- A local MCP client can read the same study guide over stdio and at `GET /v1/guide`. The guide and the tool list show a measured-outcome objective with `maximize` or `minimize`, an offset timestamp, `unspecified` for an unnamed unit, and a receipt time when the lab supplied no clock. Before a reading is written, the same text tells the host to reconcile the study, plan, run identity and actual settings. A reading whose settings match no pending row is not assigned to the first pending run, and the host does not create another study to make the sheet match. It asks which run was executed. An identified run may keep a different actual dose, and the planned settings stay the plan.
 
 - Partitioned hypervolume scores improvement against observations that satisfy the requested outcome limits. An observation on the threshold remains eligible.
 

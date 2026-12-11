@@ -21,9 +21,12 @@ returns measurements, the agent can submit the settings and outcomes and ask
 SATOR for the next candidates.
 
 The host chooses the language model and manages its credentials. The caller
-keeps the study record and sends the observations needed for each request.
-Design and validation return immediately over HTTP. Optimization returns a job
-ID that the client polls for results. [API and Python client](05-api-reference.md)
+can send one design or optimization at a time, or save the study on the
+deployment and reopen it after a restart. Design and validation return
+immediately over HTTP. Optimization returns a job ID that the client polls
+for results. A saved study proposes the next settings, books one candidate
+as a pending run, and keeps that booking acknowledgement when a later read
+shows the run has been measured. [API and Python client](05-api-reference.md)
 
 ## 1.2 Capabilities
 
@@ -109,6 +112,7 @@ candidate directly, call `POST /v1/reconstruct?sync=true`.
 
 ## 1.6 Where to go next
 
+- You want to save a study and book a candidate: [§5.9 Saved studies](05-api-reference.md#59-saved-studies).
 - You want to see it run: [§2 Quickstart](02-quickstart.md).
 - You want to design a real request: [§5 API reference](05-api-reference.md).
 - You want to understand the math: [§7 Optimization pipeline](07-optimization-pipeline.md).

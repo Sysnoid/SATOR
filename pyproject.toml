@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sator-os-engine"
 version = "0.2.1"
-description = "Stateless multi-objective Bayesian optimization server with a simple HTTP API"
+description = "Experiment design and multi-objective Bayesian optimization with saved studies, HTTP and MCP"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
@@ -36,11 +36,14 @@ dev = [
   "ruff>=0.8.0",
   "vulture>=2.11",
 ]
+# Local stdio adapter. The base install does not import this SDK.
+mcp = ["mcp==2.3.0"]
 # GPU: PyTorch with CUDA is not a normal PyPI extra. Use `requirements-cuda.txt` or
 # the Docker GPU image; see docs/03-installation.md.
 
 [project.scripts]
 sator-server = "sator_os_engine.server.main:run"
+sator-mcp = "sator_os_engine.mcp.server:main"
 
 [project.urls]
 Repository = "https://github.com/Sysnoid/SATOR"

@@ -186,8 +186,8 @@ is no built-in key-list mechanism.
 
 ## 10.7 Scaling
 
-SATOR is stateless across process restarts (results live only in memory). To
-scale horizontally:
+Asynchronous job results live in the worker's memory. To scale job execution
+horizontally:
 
 1. Run `N` instances behind a reverse proxy or load balancer.
 2. Configure **sticky sessions by job id** (or ensure the client polls the
@@ -214,10 +214,12 @@ originated from an HTTP handler.
 
 ## 10.9 Backups and persistence
 
-There is nothing to back up. SATOR is intentionally stateless; the only
-persistence expectations are:
+For saved studies, keep `SATOR_WORKSPACE_DIR` on a persistent volume and
+retain the same `SATOR_DEPLOYMENT_OWNER` when restarting the service.
+For a full backup, stop writers and copy the workspace directory, including
+the SQLite database and managed study files. To transfer an individual study,
+use the export and import operations. [Saved studies](05-api-reference.md#59-saved-studies)
 
-- The `.env` file (or your secret manager).
-- Cert/key files when using direct TLS.
-
-Client-side systems are responsible for persisting optimization histories.
+Keep deployment secrets and TLS keys in your usual secret store. Clients
+running one-shot jobs should retain their inputs and collect results before
+the in-memory job expires.

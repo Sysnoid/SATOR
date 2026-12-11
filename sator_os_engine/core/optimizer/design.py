@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+from decimal import ROUND_FLOOR, Decimal
+from itertools import product
 from typing import Any
 
 import numpy as np
@@ -10,9 +12,45 @@ import torch
 from torch.quasirandom import SobolEngine
 
 from .cardinality import apply_cardinality
-from .project import _FEAS_ATOL
+from .project import _FEAS_ATOL, is_feasible
 from .space import candidate_by_name, snap_numeric
 from .utils import resolve_seed
+
+
+class DesignCapacityError(ValueError):
+    """The batch was not filled. Nothing is booked.
+
+    ``exhaustive`` is true only when every declared grid point was checked.
+    A bounded search that came back short leaves ``exhaustive`` false, and
+    ``available`` is then how many settings that search found, not the size
+    of the legal set.
+    """
+
+    def __init__(self, requested: int, available: int, *, exhaustive: bool) -> None:
+        self.requested = requested
+        self.available = available
+        self.exhaustive = exhaustive
+        if exhaustive:
+            message = f"cannot provide {requested} distinct legal runs"
+        else:
+            message = f"search did not find {requested} distinct legal runs"
+        super().__init__(message)
+
+    def detail(self) -> dict[str, Any]:
+        """HTTP body for this shortage. A search does not report ``available``."""
+        if self.exhaustive:
+            return {
+                "reason": f"cannot provide {self.requested} distinct legal runs",
+                "requested": self.requested,
+                "available": self.available,
+                "exhaustive": True,
+            }
+        return {
+            "reason": f"search did not find {self.requested} distinct legal runs",
+            "requested": self.requested,
+            "found": self.available,
+            "exhaustive": False,
+        }
 
 
 def _json_safe(value: Any) -> Any:
@@ -170,10 +208,13 @@ def initial_design(
     max_nonzero: int | None = None,
     min_dose: float | None = None,
 ) -> dict[str, Any]:
-    """Refuse an impossible sum, then draw a Sobol design and project every row.
+    """Refuse an impossible sum, then place ``n`` distinct legal settings.
 
     A numeric sum whose target is outside the attainable range is refused
-    before any draw. A malformed group is a separate refusal.
+    before any draw. A malformed group is a separate refusal. A small declared
+    grid is enumerated from each factor's minimum in steps of its resolution.
+    Otherwise a bounded Sobol search is used, and a short result is not
+    reported as the size of the legal set.
     """
     if not params:
         raise ValueError("search_space.parameters must be a non-empty list")
@@ -181,38 +222,213 @@ def initial_design(
     bounds = _bounds(params)
     groups = _groups(sum_constraints, len(params))
     resolved = resolve_seed(seed)
-    lo = np.array([b[0] for b in bounds], dtype=float)
-    hi = np.array([b[1] for b in bounds], dtype=float)
-    engine = SobolEngine(dimension=len(params), scramble=True, seed=resolved % (2**31 - 1) or 1)
-    draw = engine.draw(max(n * 8, 32), dtype=torch.double).cpu().numpy()
-    kept: list[np.ndarray] = []
-    seen: list[np.ndarray] = []
-    span = np.maximum(hi - lo, 1e-12)
-    for unit in draw:
-        row = lo + (hi - lo) * np.asarray(unit, dtype=float)
-        projected, ok = apply_cardinality(
-            row, bounds, groups, ratio_constraints, max_nonzero=max_nonzero, min_dose=min_dose
+    enumerated = _legal_grid(params, bounds, groups, ratio_constraints, max_nonzero, min_dose)
+    if enumerated is None:
+        distinct = _distinct(
+            _sobol_rows(
+                params,
+                bounds,
+                groups,
+                ratio_constraints,
+                n,
+                resolved,
+                max_nonzero=max_nonzero,
+                min_dose=min_dose,
+            )
         )
-        if not ok:
-            continue
-        projected = snap_numeric(projected, params)
-        projected, ok = apply_cardinality(
-            projected, bounds, groups, ratio_constraints, max_nonzero=max_nonzero, min_dose=min_dose
-        )
-        if not ok:
-            continue
-        norm = (projected - lo) / span
-        if any(float(np.linalg.norm(norm - prev)) < 1e-6 for prev in seen):
-            continue
-        kept.append(projected)
-        seen.append(norm)
-        if len(kept) >= n:
-            break
-    if len(kept) < n:
-        raise ValueError(f"could only place {len(kept)} of {n} feasible design points")
-    rows = np.stack(kept[:n], axis=0)
+        exhaustive = False
+    else:
+        distinct = enumerated
+        exhaustive = True
+    if len(distinct) < n:
+        raise DesignCapacityError(n, len(distinct), exhaustive=exhaustive)
+    order = np.random.default_rng(resolved).permutation(len(distinct))
+    rows = np.stack([distinct[int(index)] for index in order[:n]], axis=0)
     return {
-        "candidates": [candidate_by_name(row, params) for row in rows],
+        "candidates": [candidate_by_name(row, params, snap=False) for row in rows],
         "X": rows.tolist(),
         "diagnostics": {"seed": resolved, "n": n},
     }
+
+
+def space_filling_sheet(
+    params: list[dict[str, Any]],
+    produced: dict[str, Any],
+    *,
+    measure: str | None,
+    outcome_unit: str | None,
+) -> dict[str, Any]:
+    """Turn a complete space-filling batch into bookable runs. An empty batch is not ready."""
+    candidates = list(produced.get("candidates") or [])
+    requested = int((produced.get("diagnostics") or {}).get("n") or 0)
+    if len(candidates) != requested or requested < 1:
+        raise DesignCapacityError(requested, len(candidates), exhaustive=False)
+    measure_text = measure or "record the declared endpoint"
+    sheet = []
+    for position, settings in enumerate(candidates, start=1):
+        sheet.append(
+            {
+                "run_id": f"R{position:02d}",
+                "run_order": position,
+                "role": "design",
+                "replicate_group": "design",
+                "replicate_index": 1,
+                "replicate_count": 1,
+                "settings": {str(name): value for name, value in settings.items()},
+                "units": {str(param["name"]): str(param.get("unit") or "") for param in params},
+                "coded": {},
+                "measure": measure_text,
+                "outcome_unit": outcome_unit,
+                "outcome": None,
+            }
+        )
+    return {
+        "intent": "space_filling",
+        "status": "ready",
+        "candidates": candidates,
+        "X": produced.get("X"),
+        "run_sheet": sheet,
+        "measure": measure_text,
+        "outcome_unit": outcome_unit,
+        "diagnostics": dict(produced.get("diagnostics") or {}),
+    }
+
+
+def resolution_value(value: float, param: dict[str, Any]) -> float | None:
+    """Serialized grid point nearest to ``value``, measured from the factor minimum.
+
+    Returns none when the factor has no positive resolution. The point is the
+    decimal ``minimum + index * resolution`` and never passes the maximum.
+    """
+    step = param.get("resolution")
+    if str(param.get("type", "float")) != "float" or step in (None, 0, 0.0):
+        return None
+    step_d = Decimal(str(step))
+    if step_d <= 0:
+        return None
+    origin = Decimal(str(param["min"]))
+    limit = Decimal(str(param["max"]))
+    if limit < origin:
+        return None
+    k_max = int(((limit - origin) / step_d).to_integral_value(rounding=ROUND_FLOOR))
+    while k_max >= 0 and origin + k_max * step_d > limit:
+        k_max -= 1
+    index = int(round((float(value) - float(param["min"])) / float(step)))
+    index = min(max(index, 0), max(k_max, 0))
+    return float(origin + index * step_d)
+
+
+def _legal_grid(
+    params: list[dict[str, Any]],
+    bounds: list[tuple[float, float]],
+    groups: list[dict[str, Any]],
+    ratios: list[dict[str, Any]] | None,
+    max_nonzero: int | None,
+    min_dose: float | None,
+) -> list[np.ndarray] | None:
+    axes: list[list[tuple[int, float]]] = []
+    for param in params:
+        levels = _axis(param)
+        if levels is None:
+            return None
+        axes.append(levels)
+    total = 1
+    for axis in axes:
+        total *= len(axis)
+    if total > 20000:
+        return None
+    legal = []
+    for combo in product(*axes):
+        row = np.asarray([level[1] for level in combo], dtype=float)
+        if _allowed(row, params, bounds, groups, ratios, max_nonzero, min_dose):
+            legal.append(row)
+    return legal
+
+
+def _axis(param: dict[str, Any]) -> list[tuple[int, float]] | None:
+    """Grid indexes and serialized values, or none when this factor is not enumerated."""
+    if str(param.get("type", "float")) in {"categorical", "int"}:
+        return None
+    step = param.get("resolution")
+    if step in (None, 0, 0.0):
+        return None
+    step_d = Decimal(str(step))
+    if step_d <= 0:
+        return None
+    origin = Decimal(str(param["min"]))
+    limit = Decimal(str(param["max"]))
+    if limit < origin:
+        return None
+    k_max = int(((limit - origin) / step_d).to_integral_value(rounding=ROUND_FLOOR))
+    while k_max >= 0 and origin + k_max * step_d > limit:
+        k_max -= 1
+    if k_max < 1 or k_max > 400:
+        return None
+    return [(index, float(origin + index * step_d)) for index in range(k_max + 1)]
+
+
+def _sobol_rows(
+    params: list[dict[str, Any]],
+    bounds: list[tuple[float, float]],
+    groups: list[dict[str, Any]],
+    ratios: list[dict[str, Any]] | None,
+    n: int,
+    seed: int,
+    *,
+    max_nonzero: int | None,
+    min_dose: float | None,
+) -> list[np.ndarray]:
+    lo = np.array([bound[0] for bound in bounds], dtype=float)
+    hi = np.array([bound[1] for bound in bounds], dtype=float)
+    engine = SobolEngine(dimension=len(params), scramble=True, seed=seed % (2**31 - 1) or 1)
+    draw = engine.draw(max(n * 64, 256), dtype=torch.double).cpu().numpy()
+    kept: list[np.ndarray] = []
+    for unit in draw:
+        row = lo + (hi - lo) * np.asarray(unit, dtype=float)
+        projected, ok = apply_cardinality(row, bounds, groups, ratios, max_nonzero=max_nonzero, min_dose=min_dose)
+        if not ok:
+            continue
+        projected = snap_numeric(projected, params)
+        if not _allowed(projected, params, bounds, groups, ratios, max_nonzero, min_dose):
+            continue
+        kept.append(projected)
+    return kept
+
+
+def _allowed(
+    row: np.ndarray,
+    params: list[dict[str, Any]],
+    bounds: list[tuple[float, float]],
+    groups: list[dict[str, Any]],
+    ratios: list[dict[str, Any]] | None,
+    max_nonzero: int | None,
+    min_dose: float | None,
+) -> bool:
+    values = np.asarray(row, dtype=float).reshape(-1)
+    if not is_feasible(values, bounds, groups, ratios):
+        return False
+    if max_nonzero is None and min_dose is None:
+        return True
+    supports = [list(group["indices"]) for group in groups] or [list(range(values.size))]
+    for indices in supports:
+        positive = [index for index in indices if values[index] > 1e-12]
+        if max_nonzero is not None and len(positive) > int(max_nonzero):
+            return False
+        if min_dose is None:
+            continue
+        floor = float(min_dose)
+        if any(1e-12 < values[index] < floor - 1e-6 for index in indices):
+            return False
+    return True
+
+
+def _distinct(rows: list[np.ndarray]) -> list[np.ndarray]:
+    kept: list[np.ndarray] = []
+    seen: set[tuple[float, ...]] = set()
+    for row in rows:
+        key = tuple(round(float(value), 8) for value in np.asarray(row, dtype=float).reshape(-1))
+        if key in seen:
+            continue
+        seen.add(key)
+        kept.append(np.asarray(row, dtype=float).reshape(-1))
+    return kept

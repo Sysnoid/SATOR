@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     )
     # Auth & security (single server API key)
     api_key: str | None = Field(default=None, alias="SATOR_API_KEY")
+    # Persisted studies. Unset leaves one-shot design, validate, and jobs unchanged.
+    workspace_dir: str | None = Field(default=None, alias="SATOR_WORKSPACE_DIR")
+    deployment_owner: str | None = Field(default=None, alias="SATOR_DEPLOYMENT_OWNER")
     rate_limit_per_min: int = Field(300, alias="SATOR_RATE_LIMIT_PER_MIN")
     ip_whitelist: list[str] = Field(default_factory=list, alias="SATOR_IP_WHITELIST")
     ip_blacklist: list[str] = Field(default_factory=list, alias="SATOR_IP_BLACKLIST")

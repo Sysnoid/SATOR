@@ -39,6 +39,7 @@ or use `Authorization: Bearer <SATOR_API_KEY>`. Health probes and metrics are pu
 | `POST` | `/v1/reconstruct`                | Submit a reconstruction job, or return the result directly with `?sync=true` |
 | `GET`  | `/v1/jobs/{job_id}`              | Job status |
 | `GET`  | `/v1/jobs/{job_id}/result`       | Final job result when `COMPLETED`, otherwise the current status and error |
+| `POST`/`GET` | `/v1/projects/...`         | Save a study, propose a follow-up, book a candidate, measure it, export and import. [§5.9](#59-saved-studies) |
 
 Optimization, explanation and asynchronous reconstruction return `202 Accepted`
 with a `job_id`. Poll that job for its result. Reusing an existing submission
@@ -407,3 +408,31 @@ Score recipes the caller already has. The body is an optimize request plus `cand
 
 A candidate that omits a parameter is a 422.
 
+## 5.9 Saved studies
+
+A deployment can keep the study for `SATOR_DEPLOYMENT_OWNER` under `SATOR_WORKSPACE_DIR`. One-shot `POST /v1/optimize` and `POST /v1/design` do not write that record. Creating a project, saving a plan, recording an observation, proposing a follow-up, booking a candidate, exporting, and extending retention require `Idempotency-Key` (1–200 characters). The same key and body return the stored `201`. A different body for a visible project is `409` `idempotency conflict`. A stale `expected_revision` with a new key is `409` `revision conflict`. Another owner's project is `404`.
+
+`POST /v1/projects/{project_id}/proposals/{proposal_id}/bookings` names the revision and the candidate. Settings and units come from the saved candidate and the plan, not from this body.
+
+```json
+{"expected_revision": 5, "candidate_id": "cnd_000000000001"}
+```
+
+The `201` includes `project_id`, `plan_id`, `proposal_id`, `candidate_id`, `run_id`, `revision`, `pending`, `settings`, `units`, `measure`, `outcome_unit`, and `predicted_objectives`. That acknowledgement stores `pending: true`.
+
+After the booked run has an observation, `GET /v1/projects/{project_id}/proposals` reads `pending: false` for that candidate and keeps `booked_run_id` and `predicted_objectives`. `GET /v1/projects/{project_id}/runs?status=pending` no longer lists the run. Retrying the original booking key still returns the acknowledgement above, including `pending: true`, the same `run_id`, and the same `revision`. Import follows the current read.
+
+```python
+from sator_os_engine.client import SatorClient
+
+with SatorClient("http://127.0.0.1:8080", "pilot-key") as client:
+    booked = client.book_candidate(
+        project_id,
+        proposal_id,
+        {"expected_revision": revision, "candidate_id": candidate_id},
+        idempotency_key="book-run",
+    )
+    current = client.list_proposals(project_id)
+```
+
+`booked["pending"]` stays true on a later retry. The candidate in `current["proposals"]` is pending only while its booked run has no observation. The stored schema version is 8. An older supported bundle still imports. An unreachable mixture total is still refused before sampling, on both the one-shot design route and a saved plan.

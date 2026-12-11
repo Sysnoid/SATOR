@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 
 from ...core.models.design import DesignRequest
-from ...core.optimizer.design import SumBoundError, SumConstraintError, initial_design
+from ...core.optimizer.design import DesignCapacityError, SumBoundError, SumConstraintError, initial_design
 from ...core.optimizer.screening import screening_design
 from ...core.optimizer.split_plot import split_plot_design
 from ..deps import rate_limit
@@ -67,6 +67,8 @@ async def submit_design(payload: DesignRequest, api_key: str = Depends(rate_limi
             max_nonzero=payload.max_nonzero,
             min_dose=payload.min_dose,
         )
+    except DesignCapacityError as exc:
+        raise HTTPException(status_code=422, detail=exc.detail()) from exc
     except SumConstraintError as exc:
         raise HTTPException(status_code=422, detail=exc.detail()) from exc
     except SumBoundError as exc:

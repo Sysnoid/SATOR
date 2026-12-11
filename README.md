@@ -16,12 +16,15 @@ SATOR is an open-source engine for **experimental design and multi-objective
 Bayesian optimization**. An AI agent can use SATOR to plan a first batch of
 experiments and propose the next settings once measurements arrive.
 
-Connect an agent through its host's HTTP tools or the SATOR Python client.
-Give it the factors the lab can change, their bounds, the experimental budget
-and the outcomes that matter. SATOR computes the design or candidates. The
-host supplies observations from the lab, simulator or backtest and keeps the
-study record between requests. The server runs locally or in Docker on CPU
-or NVIDIA GPU. [API and Python client](docs/05-api-reference.md)
+Connect an AI client through MCP to plan experiments, record observations and
+book follow-up runs. A configured SATOR workspace keeps the study between
+sessions, so another client can reopen it and see which runs are still pending.
+The host can discover the study guide over MCP or at `GET /v1/guide`.
+[Connect an AI client](docs/14-mcp-quickstart.md)
+
+For a one-shot design or optimization, supply the factors, bounds, objectives
+and available measurements through HTTP or Python. The engine runs locally or
+in Docker on CPU or NVIDIA GPU. [API and Python client](docs/05-api-reference.md)
 
 Originally built for **chemical formulations and material compositions**, SATOR
 can combine mixture ingredients that must sum to a target with independently

@@ -3,7 +3,7 @@
 ## Prerequisites
 
 Create and activate the environment in the [installation guide](../docs/03-installation.md).
-Install the contributor dependencies with `python -m pip install -e ".[dev]"`.
+Install the contributor dependencies, including the MCP client used by the adapter tests, with `python -m pip install -e ".[dev,mcp]"`.
 This includes Matplotlib for the examples exercised by the tests.
 
 ## Run the default suite

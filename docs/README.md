@@ -7,9 +7,8 @@ slug: /
 # SATOR OS Engine — Documentation
 
 SATOR designs experiments and proposes new settings from measured outcomes.
-An AI host can call the HTTP API directly or use the Python client. Start with
-the quickstart to run a local server, then use the API reference to build a
-first design or submit an optimization job.
+An AI host can use MCP to resume a saved study and book its next experiment.
+Python and HTTP clients can use the same workspace. [MCP quickstart](14-mcp-quickstart.md)
 
 > **Version:** `0.2.1` &nbsp;·&nbsp; **API:** HTTP/JSON &nbsp;·&nbsp; **License:** Apache-2.0
 
@@ -27,7 +26,7 @@ first design or submit an optimization job.
 
 4. [Configuration](04-configuration.md) — the complete environment-variable reference
 5. [API reference](05-api-reference.md) — endpoints, payload shapes, responses
-   - [OpenAPI description](openapi.yaml) for client integration. A running server also serves its schema at `GET /openapi.json`.
+   - [OpenAPI description for design and optimization jobs](openapi.yaml). A running server serves its full route catalog at `GET /openapi.json`.
 
 ### Concepts
 
